@@ -5,12 +5,12 @@
   "activeChannel": "stable",
   "minimumSupportedVersionCode": 1,
   "stable": {
-    "versionName": "1.0.0",
-    "versionCode": 1,
-    "tag": "v1.0.0",
+    "versionName": "1.0.1",
+    "versionCode": 3,
+    "tag": "v1.0.1",
     "releaseDate": "2026-12-05",
     "status": "draft",
-    "releaseNotes": "Initial NexoDL release with TikTok profile batch scanning, smart auto-retry download center, built-in media library and player, storage manager, bilingual UI, and onboarding discovery."
+    "releaseNotes": "NexoDL update featuring download task sorting options (Default, Title A-Z, Largest Size, Highest Progress, Fastest Speed) and enhanced queue management."
   },
   "beta": {
     "versionName": "1.1.0-beta.1",
@@ -21,6 +21,18 @@
     "releaseNotes": "Beta channel baseline prepared for upcoming multi-platform extractor previews."
   },
   "versionHistory": [
+    {
+      "versionName": "1.0.1",
+      "versionCode": 3,
+      "channel": "stable",
+      "tag": "v1.0.1",
+      "releaseDate": "2026-12-05",
+      "status": "draft",
+      "releaseNotes": [
+        "Added download task sorting options (Default, Title A-Z, Largest Size, Highest Progress, Fastest Speed)",
+        "Enhanced Downloads tab usability and queue management"
+      ]
+    },
     {
       "versionName": "1.0.0",
       "versionCode": 1,

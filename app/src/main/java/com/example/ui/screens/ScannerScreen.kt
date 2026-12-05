@@ -37,6 +37,7 @@ import androidx.compose.material.icons.rounded.Bookmark
 import androidx.compose.material.icons.rounded.BookmarkBorder
 import androidx.compose.material.icons.rounded.Check
 import androidx.compose.material.icons.rounded.CheckCircle
+import androidx.compose.material.icons.rounded.Close
 import androidx.compose.material.icons.rounded.ContentPaste
 import androidx.compose.material.icons.rounded.Download
 import androidx.compose.material.icons.rounded.ExpandMore
@@ -109,6 +110,9 @@ fun ScannerScreen(
   viewMode: ViewLayoutMode,
   downloadedIds: Set<String>,
   isChannelSaved: Boolean,
+  clipboardSuggestion: String? = null,
+  onAcceptClipboard: () -> Unit = {},
+  onDismissClipboard: () -> Unit = {},
   onInputChange: (String) -> Unit,
   onScanModeChange: (ScanMode) -> Unit,
   onStartScan: () -> Unit,
@@ -187,6 +191,66 @@ fun ScannerScreen(
       }
 
       Spacer(Modifier.height(NexoSpacing.xs))
+
+      AnimatedVisibility(visible = !clipboardSuggestion.isNullOrBlank()) {
+        Surface(
+          modifier =
+            Modifier
+              .fillMaxWidth()
+              .padding(bottom = NexoSpacing.xs)
+              .testTag("clipboard_suggestion_banner"),
+          shape = RoundedCornerShape(14.dp),
+          color = colors.primary.copy(alpha = 0.14f),
+          border = BorderStroke(1.dp, colors.primary.copy(alpha = 0.55f)),
+        ) {
+          Row(
+            modifier = Modifier.fillMaxWidth().padding(horizontal = 12.dp, vertical = 8.dp),
+            verticalAlignment = Alignment.CenterVertically,
+            horizontalArrangement = Arrangement.spacedBy(8.dp),
+          ) {
+            Icon(
+              imageVector = Icons.Rounded.ContentPaste,
+              contentDescription = null,
+              tint = colors.primaryGlow,
+              modifier = Modifier.size(18.dp),
+            )
+            Column(modifier = Modifier.weight(1f)) {
+              Text(
+                text = stringResource(R.string.clipboard_detected_title),
+                style = MaterialTheme.typography.labelSmall,
+                color = colors.primaryGlow,
+              )
+              Text(
+                text = clipboardSuggestion.orEmpty(),
+                style = MaterialTheme.typography.bodyMedium,
+                color = colors.textPrimary,
+                maxLines = 1,
+                overflow = TextOverflow.Ellipsis,
+              )
+            }
+            Button(
+              onClick = onAcceptClipboard,
+              shape = RoundedCornerShape(10.dp),
+              contentPadding = PaddingValues(horizontal = 12.dp, vertical = 6.dp),
+              colors = ButtonDefaults.buttonColors(containerColor = colors.primary),
+              modifier = Modifier.testTag("clipboard_scan_now_btn"),
+            ) {
+              Text(stringResource(R.string.clipboard_scan_btn), style = MaterialTheme.typography.labelSmall)
+            }
+            IconButton(
+              onClick = onDismissClipboard,
+              modifier = Modifier.size(32.dp).testTag("clipboard_dismiss_btn"),
+            ) {
+              Icon(
+                imageVector = Icons.Rounded.Close,
+                contentDescription = stringResource(R.string.action_close),
+                tint = colors.textSecondary,
+                modifier = Modifier.size(16.dp),
+              )
+            }
+          }
+        }
+      }
 
       // Input & Scan Control Card
       Surface(

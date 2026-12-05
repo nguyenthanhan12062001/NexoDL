@@ -48,6 +48,7 @@ import androidx.compose.ui.unit.dp
 import coil.compose.AsyncImage
 import com.example.BuildConfig
 import com.example.R
+import com.example.data.local.AutoSyncFrequency
 import com.example.data.local.SavedChannelEntity
 import com.example.extractor.PlatformType
 import com.example.ui.components.NexoEmptyState
@@ -56,10 +57,15 @@ import com.example.ui.components.StatusPillBadge
 import com.example.ui.components.formatCompactCount
 import com.example.ui.theme.NexoSpacing
 import com.example.ui.theme.NexoTheme
+import java.text.DateFormat
+import java.util.Date
 
 @Composable
 fun ChannelsScreen(
   channels: List<SavedChannelEntity>,
+  autoSyncFrequency: AutoSyncFrequency = AutoSyncFrequency.OFF,
+  lastBackgroundSyncAt: Long = 0L,
+  onSyncAllNow: () -> Unit = {},
   onCheckNew: (SavedChannelEntity) -> Unit,
   onEditRules: (SavedChannelEntity) -> Unit,
   onDeleteChannel: (String) -> Unit,
@@ -98,11 +104,82 @@ fun ChannelsScreen(
       verticalArrangement = Arrangement.spacedBy(NexoSpacing.sm),
     ) {
       item(key = "saved_header") {
-        Text(
-          text = stringResource(R.string.ch_saved_header, channels.size),
-          style = MaterialTheme.typography.titleMedium,
-          color = colors.textPrimary,
-        )
+        Row(
+          modifier = Modifier.fillMaxWidth(),
+          verticalAlignment = Alignment.CenterVertically,
+          horizontalArrangement = Arrangement.SpaceBetween,
+        ) {
+          Text(
+            text = stringResource(R.string.ch_saved_header, channels.size),
+            style = MaterialTheme.typography.titleMedium,
+            color = colors.textPrimary,
+          )
+          if (channels.isNotEmpty()) {
+            OutlinedButton(
+              onClick = onSyncAllNow,
+              shape = RoundedCornerShape(10.dp),
+              border = BorderStroke(1.dp, colors.primary.copy(alpha = 0.5f)),
+              contentPadding = PaddingValues(horizontal = 10.dp, vertical = 4.dp),
+              modifier = Modifier.testTag("channels_sync_all_btn"),
+            ) {
+              Icon(Icons.Rounded.Sync, contentDescription = null, modifier = Modifier.size(15.dp), tint = colors.primaryGlow)
+              Spacer(Modifier.width(4.dp))
+              Text(stringResource(R.string.ch_sync_all_now), style = MaterialTheme.typography.labelSmall)
+            }
+          }
+        }
+      }
+
+      item(key = "autosync_status_card") {
+        val autoCount = channels.count { it.autoDownloadNew }
+        val freqLabel =
+          when (autoSyncFrequency) {
+            AutoSyncFrequency.OFF -> stringResource(R.string.settings_sync_off)
+            AutoSyncFrequency.EVERY_6_HOURS -> stringResource(R.string.settings_sync_6h)
+            AutoSyncFrequency.EVERY_12_HOURS -> stringResource(R.string.settings_sync_12h)
+            AutoSyncFrequency.DAILY -> stringResource(R.string.settings_sync_24h)
+          }
+        val lastSyncLabel =
+          if (lastBackgroundSyncAt > 0L) {
+            DateFormat.getDateTimeInstance(DateFormat.SHORT, DateFormat.SHORT).format(Date(lastBackgroundSyncAt))
+          } else {
+            stringResource(R.string.ch_autosync_never)
+          }
+        Surface(
+          shape = RoundedCornerShape(16.dp),
+          color = colors.surface,
+          border = BorderStroke(1.dp, colors.borderSubtle),
+          modifier = Modifier.testTag("channels_autosync_card"),
+        ) {
+          Row(
+            modifier = Modifier.fillMaxWidth().padding(NexoSpacing.sm),
+            verticalAlignment = Alignment.CenterVertically,
+            horizontalArrangement = Arrangement.SpaceBetween,
+          ) {
+            Column(modifier = Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(2.dp)) {
+              Text(
+                text = stringResource(R.string.ch_autosync_title, freqLabel),
+                style = MaterialTheme.typography.labelLarge,
+                color = colors.textPrimary,
+              )
+              Text(
+                text = stringResource(R.string.ch_autosync_detail, autoCount, lastSyncLabel),
+                style = MaterialTheme.typography.labelSmall,
+                color = colors.textSecondary,
+                maxLines = 2,
+                overflow = TextOverflow.Ellipsis,
+              )
+            }
+            OutlinedButton(
+              onClick = onOpenSettings,
+              shape = RoundedCornerShape(10.dp),
+              border = BorderStroke(1.dp, colors.borderSubtle),
+              contentPadding = PaddingValues(horizontal = 10.dp, vertical = 4.dp),
+            ) {
+              Text(stringResource(R.string.ch_autosync_config), style = MaterialTheme.typography.labelSmall)
+            }
+          }
+        }
       }
 
       if (channels.isEmpty()) {

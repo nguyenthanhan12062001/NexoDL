@@ -46,6 +46,8 @@
     <string name="view_mode_grid2">Lưới 2 cột</string>
     <string name="view_mode_grid3">Lưới 3 cột</string>
     <string name="view_mode_list">Danh sách</string>
+    <string name="clipboard_detected_title">Phát hiện link trong khay nhớ tạm</string>
+    <string name="clipboard_scan_btn">Dán &amp; Quét</string>
 
     <!-- Downloads Tab -->
     <string name="dl_title">Trung tâm tải xuống</string>
@@ -69,6 +71,12 @@
     <string name="dl_retrying_in">Tự thử lại (%1$d/3) sau %2$ds…</string>
     <string name="dl_empty_title">Hàng đợi tải đang trống</string>
     <string name="dl_empty_desc">Chọn video ở tab Quét hoặc kiểm tra video mới từ kênh đã lưu để bắt đầu tải hàng loạt.</string>
+    <string name="dl_sort_label">Sắp xếp</string>
+    <string name="dl_sort_default">Ưu tiên mặc định</string>
+    <string name="dl_sort_name">Tên A-Z</string>
+    <string name="dl_sort_size">Dung lượng lớn nhất</string>
+    <string name="dl_sort_progress">Tiến độ cao nhất</string>
+    <string name="dl_sort_speed">Tốc độ nhanh nhất</string>
 
     <!-- Library & Player & Storage -->
     <string name="lib_title">Thư viện Media</string>
@@ -92,6 +100,8 @@
     <string name="player_autoplay_on">Tự chuyển: BẬT</string>
     <string name="player_autoplay_off">Tự chuyển: TẮT</string>
     <string name="player_file_missing">File không còn tồn tại trên bộ nhớ máy</string>
+    <string name="player_clean_mode">Ẩn thanh điều khiển</string>
+    <string name="player_slide_counter">%1$d / %2$d</string>
     <string name="storage_title">Quản lý dung lượng</string>
     <string name="storage_total_used">Tổng đã tải</string>
     <string name="storage_total_files">Số lượng file</string>
@@ -107,6 +117,12 @@
     <string name="ch_subtitle">Kênh theo dõi, quy tắc tải &amp; thông tin app</string>
     <string name="ch_saved_header">Kênh đã lưu (%1$d)</string>
     <string name="ch_check_new">Kiểm tra video mới</string>
+    <string name="ch_sync_all_now">Đồng bộ tất cả</string>
+    <string name="ch_sync_triggered">Đang kiểm tra video mới cho các kênh đã lưu…</string>
+    <string name="ch_autosync_title">Tự đồng bộ nền: %1$s</string>
+    <string name="ch_autosync_detail">%1$d kênh bật tự tải • Lần cuối: %2$s</string>
+    <string name="ch_autosync_never">Chưa chạy</string>
+    <string name="ch_autosync_config">Lịch hẹn</string>
     <string name="ch_platforms_header">Nền tảng hỗ trợ</string>
     <string name="ch_platform_coming_soon">Kiến trúc sẵn sàng (Sắp hỗ trợ)</string>
     <string name="ch_empty_title">Chưa lưu kênh nào</string>
@@ -134,6 +150,12 @@
     <string name="settings_lang_en">English</string>
     <string name="settings_lang_vi">Tiếng Việt</string>
     <string name="settings_lang_id">Bahasa Indonesia</string>
+    <string name="settings_auto_sync">Tự kiểm tra kênh nền</string>
+    <string name="settings_sync_off">Tắt</string>
+    <string name="settings_sync_6h">Mỗi 6 giờ</string>
+    <string name="settings_sync_12h">Mỗi 12 giờ</string>
+    <string name="settings_sync_24h">Hàng ngày</string>
+    <string name="settings_sync_wifi_only">Chỉ đồng bộ khi có Wi-Fi</string>
 
     <string name="about_title">Giới thiệu NexoDL</string>
     <string name="about_author_label">Tác giả</string>
@@ -151,6 +173,9 @@
     <string name="captcha_done_btn">Đã xác minh — Tiếp tục</string>
     <string name="captcha_detected_videos">Đã tìm thấy %1$d video — sẵn sàng lấy danh sách</string>
     <string name="captcha_import_btn">Lấy %1$d video &amp; Tiếp tục</string>
+    <string name="captcha_auto_scroll">Cuộn tự động để lấy thêm video</string>
+    <string name="captcha_auto_scrolling">Đang cuộn tự động… Chạm để dừng</string>
+    <string name="captcha_scroll_end">Đã tới cuối danh sách đang tải</string>
 
     <!-- Onboarding & Feature Discovery -->
     <string name="onb_welcome_1_title">Quét Profile Hàng Loạt</string>

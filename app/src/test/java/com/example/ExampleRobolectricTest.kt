@@ -5,11 +5,16 @@ import androidx.room.Room
 import androidx.test.core.app.ApplicationProvider
 import com.example.data.local.AppLanguage
 import com.example.data.local.AudioMode
+import com.example.data.local.AutoSyncFrequency
 import com.example.data.local.DownloadStatus
 import com.example.data.local.DownloadedMediaEntity
 import com.example.data.local.NexoDatabase
+import com.example.data.local.SavedChannelEntity
 import com.example.data.local.UserPreferencesRepository
 import com.example.data.repository.NexoRepository
+import com.example.download.DownloadEngine
+import com.example.download.LiveActivityBus
+import com.example.download.MediaStorageHelper
 import com.example.extractor.CookieVault
 import com.example.extractor.ExtractorException
 import com.example.extractor.ExtractorRegistry
@@ -18,7 +23,11 @@ import com.example.extractor.MediaType
 import com.example.extractor.PlatformType
 import com.example.extractor.ProfileSummary
 import com.example.extractor.TikTokExtractor
+import com.example.sync.ChannelRuleFilter
 import com.example.ui.LocaleHelper
+import com.example.ui.NexoViewModel
+import com.example.ui.screens.PlayerEntry
+import com.example.ui.screens.buildPlayerEntries
 import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.test.runTest
 import okhttp3.Interceptor
@@ -74,6 +83,8 @@ class ExampleRobolectricTest {
     val viContext = LocaleHelper.wrapContext(context, AppLanguage.VIETNAMESE)
     assertEquals("Quét", viContext.getString(R.string.nav_scan))
     assertEquals("Trung tâm tải xuống", viContext.getString(R.string.dl_title))
+    assertEquals("Ẩn thanh điều khiển", viContext.getString(R.string.player_clean_mode))
+    assertEquals("Tự kiểm tra kênh nền", viContext.getString(R.string.settings_auto_sync))
 
     val idContext = LocaleHelper.wrapContext(context, AppLanguage.INDONESIAN)
     assertEquals("Pindai", idContext.getString(R.string.nav_scan))
@@ -81,9 +92,12 @@ class ExampleRobolectricTest {
     assertEquals("Pustaka Media", idContext.getString(R.string.lib_title))
     assertEquals("Saluran & Pengaturan", idContext.getString(R.string.ch_title))
     assertEquals("Pengaturan Lanjutan", idContext.getString(R.string.settings_title))
+    assertEquals("Sembunyikan kontrol", idContext.getString(R.string.player_clean_mode))
+    assertEquals("Sinkronisasi Saluran Latar", idContext.getString(R.string.settings_auto_sync))
 
     val enContext = LocaleHelper.wrapContext(context, AppLanguage.ENGLISH)
     assertEquals("Scan", enContext.getString(R.string.nav_scan))
+    assertEquals("Hide controls", enContext.getString(R.string.player_clean_mode))
   }
 
   @Test
@@ -396,6 +410,135 @@ class ExampleRobolectricTest {
     assertNull(com.example.ui.components.loadVideoThumbnailBitmap(context, "content://media/external/video/media/99999999"))
     val app = context.applicationContext as NexoDlApp
     assertNotNull(app.newImageLoader())
+  }
+
+  @Test
+  fun playerEntriesGroupPhotoSlideshowsAndPreserveInitialSlideOffset() {
+    val video =
+      DownloadedMediaEntity(
+        id = "tiktok:v1:VIDEO",
+        platformId = "tiktok",
+        externalId = "v1",
+        channelHandle = "creator",
+        title = "Video 1",
+        localUri = "content://video/1",
+        relativePath = "Movies/NexoDL/creator/",
+        albumName = "@creator",
+        mediaType = MediaType.VIDEO,
+        fileSizeBytes = 1000L,
+        durationSec = 15,
+        viewCount = 100L,
+        yearMonth = "2026-12",
+      )
+    val slide2 =
+      DownloadedMediaEntity(
+        id = "tiktok:p99:PHOTO_2",
+        platformId = "tiktok",
+        externalId = "p99",
+        channelHandle = "creator",
+        title = "Album (2/2)",
+        localUri = "content://image/2",
+        relativePath = "Pictures/NexoDL/creator/",
+        albumName = "@creator",
+        mediaType = MediaType.PHOTO_SLIDE,
+        fileSizeBytes = 500L,
+        durationSec = 0,
+        viewCount = 200L,
+        yearMonth = "2026-12",
+      )
+    val slide1 = slide2.copy(id = "tiktok:p99:PHOTO_1", title = "Album (1/2)", localUri = "content://image/1")
+
+    val (entries, offsets) = buildPlayerEntries(listOf(video, slide2, slide1), initialIndex = 1)
+    assertEquals(2, entries.size)
+    assertTrue(entries[0] is PlayerEntry.SingleMedia)
+    val carousel = entries[1] as PlayerEntry.PhotoCarousel
+    assertEquals(listOf("tiktok:p99:PHOTO_1", "tiktok:p99:PHOTO_2"), carousel.slides.map { it.id })
+    // initialIndex = 1 pointed at slide2, which is sorted to index 1 inside entry 1
+    assertEquals(1 to 1, offsets)
+  }
+
+  @Test
+  fun autoSyncPreferencesAndChannelRuleFilterWorkEndToEnd() = runTest {
+    val prefsRepo = UserPreferencesRepository(context)
+    prefsRepo.setAutoSyncFrequency(AutoSyncFrequency.EVERY_6_HOURS)
+    prefsRepo.setAutoSyncWifiOnly(false)
+    prefsRepo.setLastBackgroundSyncAt(123456789L)
+
+    val prefs = prefsRepo.preferences.first()
+    assertEquals(AutoSyncFrequency.EVERY_6_HOURS, prefs.autoSyncFrequency)
+    assertFalse(prefs.autoSyncWifiOnly)
+    assertEquals(123456789L, prefs.lastBackgroundSyncAt)
+
+    val rules =
+      SavedChannelEntity(
+        id = "tiktok:anime.edits",
+        platformId = "tiktok",
+        channelHandle = "anime.edits",
+        displayName = "Anime Edits",
+        avatarUrl = "",
+        followerCount = 1000L,
+        totalVideoCount = 10,
+        lastScannedAt = 0L,
+        autoDownloadNew = true,
+        minDurationSec = 20,
+        minViews = 5000L,
+      )
+    val posts =
+      listOf(
+        samplePost("dup", "Already Downloaded").copy(durationSec = 30, viewCount = 10_000L),
+        samplePost("short", "Too Short").copy(durationSec = 10, viewCount = 10_000L),
+        samplePost("lowview", "Low Views").copy(durationSec = 30, viewCount = 500L),
+        samplePost("valid", "Matching New Post").copy(durationSec = 35, viewCount = 25_000L),
+      )
+    val filtered = ChannelRuleFilter.filterNewPosts(posts, rules, downloadedIds = setOf("dup"))
+    assertEquals(listOf("valid"), filtered.map { it.externalId })
+  }
+
+  @Test
+  fun clipboardDetectionAndDismissWorkForSupportedTikTokLinks() {
+    val app = context.applicationContext as NexoDlApp
+    val vm =
+      NexoViewModel(
+        appContext = context,
+        repository = repository,
+        prefsRepo = UserPreferencesRepository(context),
+        extractorRegistry = app.extractorRegistry,
+        downloadEngine =
+          DownloadEngine(
+            context = context,
+            client = OkHttpClient(),
+            taskDao = db.downloadTaskDao(),
+            mediaDao = db.downloadedMediaDao(),
+            prefsRepo = UserPreferencesRepository(context),
+            storageHelper = MediaStorageHelper(context),
+            extractorRegistry = app.extractorRegistry,
+            cookieVault = CookieVault(context),
+            liveBus = LiveActivityBus(),
+          ),
+        storageHelper = MediaStorageHelper(context),
+        liveBus = LiveActivityBus(),
+      )
+
+    // Non-supported URL is ignored
+    vm.onClipboardTextObserved("https://example.com/random")
+    assertNull(vm.clipboardSuggestion.value)
+
+    // Share text containing a TikTok link is extracted cleanly
+    vm.onClipboardTextObserved("Check this out! https://vt.tiktok.com/ZS123456/ via TikTok")
+    assertEquals("https://vt.tiktok.com/ZS123456/", vm.clipboardSuggestion.value)
+
+    // Dismiss hides banner and avoids re-showing the same dismissed link
+    vm.dismissClipboardSuggestion()
+    assertNull(vm.clipboardSuggestion.value)
+    vm.onClipboardTextObserved("https://vt.tiktok.com/ZS123456/")
+    assertNull(vm.clipboardSuggestion.value)
+
+    // A different TikTok URL triggers a new suggestion and accepts into inputText without crashing
+    vm.onClipboardTextObserved("https://www.tiktok.com/@anime.edits")
+    assertEquals("https://www.tiktok.com/@anime.edits", vm.clipboardSuggestion.value)
+    vm.acceptClipboardSuggestion(autoScan = false)
+    assertNull(vm.clipboardSuggestion.value)
+    assertEquals("https://www.tiktok.com/@anime.edits", vm.scannerState.value.inputText)
   }
 
   private fun samplePost(id: String, title: String) =

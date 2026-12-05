@@ -28,10 +28,13 @@ import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.rounded.CheckCircle
 import androidx.compose.material.icons.rounded.Close
+import androidx.compose.material.icons.rounded.KeyboardDoubleArrowDown
+import androidx.compose.material.icons.rounded.Pause
 import androidx.compose.material.icons.rounded.Refresh
 import androidx.compose.material.icons.rounded.VerifiedUser
 import androidx.compose.material.icons.rounded.WifiOff
 import androidx.compose.material3.Button
+import androidx.compose.material3.CircularProgressIndicator
 import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
 import androidx.compose.material3.MaterialTheme
@@ -60,6 +63,7 @@ import com.example.extractor.TikTokExtractor
 import com.example.ui.theme.NexoSpacing
 import com.example.ui.theme.NexoTheme
 import kotlinx.coroutines.delay
+import org.json.JSONObject
 import org.json.JSONTokener
 
 /**
@@ -80,6 +84,8 @@ fun CaptchaVerificationDialog(
   var webError by remember(safeInitialUrl) { mutableStateOf<String?>(null) }
   var webViewRef by remember { mutableStateOf<WebView?>(null) }
   var detectedVideos by remember(safeInitialUrl) { mutableIntStateOf(0) }
+  var isAutoScrolling by remember(safeInitialUrl) { mutableStateOf(false) }
+  var scrollReachedEnd by remember(safeInitialUrl) { mutableStateOf(false) }
 
   LaunchedEffect(webViewRef, safeInitialUrl) {
     while (true) {
@@ -87,8 +93,49 @@ fun CaptchaVerificationDialog(
       val wv = webViewRef ?: continue
       wv.evaluateJavascript("window.__nexoCountDetected ? window.__nexoCountDetected() : 0") { raw ->
         val parsed = raw?.trim()?.toIntOrNull() ?: 0
-        detectedVideos = parsed
+        if (parsed > detectedVideos || !isAutoScrolling) {
+          detectedVideos = parsed
+        }
       }
+    }
+  }
+
+  LaunchedEffect(isAutoScrolling, webViewRef) {
+    if (!isAutoScrolling) return@LaunchedEffect
+    var stagnantAtBottom = 0
+    var lastCount = detectedVideos
+    while (isAutoScrolling) {
+      val wv = webViewRef ?: break
+      wv.evaluateJavascript("window.__nexoAutoScrollStep ? window.__nexoAutoScrollStep() : '{}'") { raw ->
+        val decoded =
+          if (!raw.isNullOrBlank() && raw != "null") {
+            runCatching { JSONTokener(raw).nextValue() as? String }.getOrNull().orEmpty()
+          } else {
+            ""
+          }
+        if (decoded.isNotBlank()) {
+          runCatching {
+            val obj = JSONObject(decoded)
+            val count = obj.optInt("count", detectedVideos)
+            val atBottom = obj.optBoolean("atBottom", false)
+            detectedVideos = count
+            if (count > lastCount) {
+              lastCount = count
+              stagnantAtBottom = 0
+              scrollReachedEnd = false
+            } else if (atBottom) {
+              stagnantAtBottom++
+              if (stagnantAtBottom >= 3) {
+                isAutoScrolling = false
+                scrollReachedEnd = true
+              }
+            } else {
+              stagnantAtBottom = 0
+            }
+          }
+        }
+      }
+      delay(1300L)
     }
   }
 
@@ -289,8 +336,51 @@ fun CaptchaVerificationDialog(
           }
         }
         Spacer(Modifier.height(NexoSpacing.sm))
+        if (webError == null) {
+          OutlinedButton(
+            onClick = {
+              scrollReachedEnd = false
+              isAutoScrolling = !isAutoScrolling
+            },
+            shape = RoundedCornerShape(12.dp),
+            border =
+              BorderStroke(
+                1.dp,
+                if (isAutoScrolling) colors.primary else colors.borderSubtle,
+              ),
+            modifier = Modifier.fillMaxWidth().testTag("captcha_auto_scroll_btn"),
+          ) {
+            if (isAutoScrolling) {
+              CircularProgressIndicator(
+                modifier = Modifier.size(16.dp),
+                strokeWidth = 2.dp,
+                color = colors.primaryGlow,
+              )
+              Spacer(Modifier.width(8.dp))
+              Icon(Icons.Rounded.Pause, contentDescription = null, modifier = Modifier.size(16.dp))
+              Spacer(Modifier.width(4.dp))
+              Text(stringResource(R.string.captcha_auto_scrolling))
+            } else {
+              Icon(
+                imageVector = Icons.Rounded.KeyboardDoubleArrowDown,
+                contentDescription = null,
+                modifier = Modifier.size(18.dp),
+                tint = colors.primaryGlow,
+              )
+              Spacer(Modifier.width(6.dp))
+              Text(
+                text =
+                  if (scrollReachedEnd) stringResource(R.string.captcha_scroll_end)
+                  else stringResource(R.string.captcha_auto_scroll),
+                color = colors.textPrimary,
+              )
+            }
+          }
+          Spacer(Modifier.height(NexoSpacing.xs))
+        }
         Button(
           onClick = {
+            isAutoScrolling = false
             val wv = webViewRef
             if (wv == null) {
               onVerified(currentUrl, "")
@@ -512,6 +602,26 @@ private val INSTALL_EXTRACTOR_JS =
       var dom = collectDomVideos();
       for (var i = 0; i < dom.length; i++) set[dom[i].id] = true;
       return Object.keys(set).length;
+    };
+
+    window.__nexoAutoScrollStep = function() {
+      try {
+        seedFromScriptTags();
+        var step = Math.max(700, Math.floor((window.innerHeight || 800) * 1.15));
+        window.scrollBy({ top: step, behavior: 'smooth' });
+        var scroller = document.scrollingElement || document.documentElement;
+        if (scroller && scroller.scrollTop !== undefined) {
+          scroller.scrollTop = scroller.scrollTop + step;
+        }
+        var docH = document.documentElement ? document.documentElement.scrollHeight : 0;
+        var atBottom = (window.innerHeight + window.scrollY) >= (docH - 60);
+        return JSON.stringify({
+          count: window.__nexoCountDetected(),
+          atBottom: atBottom
+        });
+      } catch (e) {
+        return JSON.stringify({ count: 0, atBottom: false });
+      }
     };
 
     window.__nexoExtractPageData = function() {

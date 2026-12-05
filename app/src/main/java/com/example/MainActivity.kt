@@ -1,6 +1,8 @@
 package com.example
 
 import android.Manifest
+import android.content.ClipboardManager
+import android.content.Context
 import android.content.Intent
 import android.content.pm.PackageManager
 import android.os.Build
@@ -35,6 +37,7 @@ import androidx.compose.material3.SnackbarHostState
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.CompositionLocalProvider
+import androidx.compose.runtime.DisposableEffect
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
@@ -49,6 +52,9 @@ import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.res.stringResource
 import androidx.core.content.ContextCompat
+import androidx.lifecycle.Lifecycle
+import androidx.lifecycle.LifecycleEventObserver
+import androidx.lifecycle.compose.LocalLifecycleOwner
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import com.example.data.local.DownloadStatus
 import com.example.data.local.DownloadedMediaEntity
@@ -109,11 +115,19 @@ class MainActivity : ComponentActivity() {
   }
 
   private fun handleShareIntent(intent: Intent?) {
-    if (intent?.action == Intent.ACTION_SEND && intent.type == "text/plain") {
-      val sharedText = intent.getStringExtra(Intent.EXTRA_TEXT).orEmpty()
-      if (sharedText.isNotBlank()) {
-        viewModel.handleSharedLink(sharedText)
+    if (intent == null) return
+    val rawCandidate =
+      when (intent.action) {
+        Intent.ACTION_SEND -> {
+          val text = intent.getStringExtra(Intent.EXTRA_TEXT).orEmpty()
+          val subject = intent.getStringExtra(Intent.EXTRA_SUBJECT).orEmpty()
+          listOf(text, subject).firstOrNull { it.isNotBlank() }.orEmpty()
+        }
+        Intent.ACTION_VIEW -> intent.dataString.orEmpty()
+        else -> ""
       }
+    if (rawCandidate.isNotBlank()) {
+      viewModel.handleSharedLink(rawCandidate)
     }
   }
 }
@@ -128,6 +142,7 @@ private fun NexoRootContent(viewModel: NexoViewModel) {
   val prefs by viewModel.preferences.collectAsStateWithLifecycle()
   val tasks by viewModel.downloadTasks.collectAsStateWithLifecycle()
   val downloadFilter by viewModel.downloadFilter.collectAsStateWithLifecycle()
+  val downloadSortOrder by viewModel.downloadSortOrder.collectAsStateWithLifecycle()
   val downloadedMedia by viewModel.downloadedMedia.collectAsStateWithLifecycle()
   val savedChannels by viewModel.savedChannels.collectAsStateWithLifecycle()
   val downloadedTikTokIds by viewModel.downloadedTikTokIds.collectAsStateWithLifecycle()
@@ -136,6 +151,26 @@ private fun NexoRootContent(viewModel: NexoViewModel) {
   val captchaPrompt by viewModel.captchaPrompt.collectAsStateWithLifecycle()
   val storageOverview by viewModel.storageOverview.collectAsStateWithLifecycle()
   val toastMessage by viewModel.toastMessage.collectAsStateWithLifecycle()
+  val clipboardSuggestion by viewModel.clipboardSuggestion.collectAsStateWithLifecycle()
+
+  val lifecycleOwner = LocalLifecycleOwner.current
+  DisposableEffect(lifecycleOwner) {
+    val observer = LifecycleEventObserver { _, event ->
+      if (event == Lifecycle.Event.ON_RESUME) {
+        runCatching {
+          val cm = context.getSystemService(Context.CLIPBOARD_SERVICE) as? ClipboardManager
+          if (cm?.hasPrimaryClip() == true) {
+            val clipText = cm.primaryClip?.getItemAt(0)?.coerceToText(context)?.toString().orEmpty()
+            if (clipText.isNotBlank()) {
+              viewModel.onClipboardTextObserved(clipText)
+            }
+          }
+        }
+      }
+    }
+    lifecycleOwner.lifecycle.addObserver(observer)
+    onDispose { lifecycleOwner.lifecycle.removeObserver(observer) }
+  }
 
   var showLogSheet by remember { mutableStateOf(false) }
   var showSettingsSheet by remember { mutableStateOf(false) }
@@ -245,6 +280,9 @@ private fun NexoRootContent(viewModel: NexoViewModel) {
               viewMode = prefs.viewLayoutMode,
               downloadedIds = downloadedTikTokIds,
               isChannelSaved = currentChannelSaved,
+              clipboardSuggestion = clipboardSuggestion,
+              onAcceptClipboard = { viewModel.acceptClipboardSuggestion(autoScan = true) },
+              onDismissClipboard = viewModel::dismissClipboardSuggestion,
               onInputChange = viewModel::updateInputText,
               onScanModeChange = viewModel::setScanMode,
               onStartScan = { viewModel.startScan() },
@@ -290,7 +328,9 @@ private fun NexoRootContent(viewModel: NexoViewModel) {
             DownloadsScreen(
               tasks = tasks,
               activeFilter = downloadFilter,
+              sortOrder = downloadSortOrder,
               onSelectFilter = viewModel::setDownloadFilter,
+              onSelectSortOrder = viewModel::setDownloadSortOrder,
               onPauseAll = viewModel::pauseAllDownloads,
               onResumeAll = {
                 requestNotifIfNeeded()
@@ -322,8 +362,15 @@ private fun NexoRootContent(viewModel: NexoViewModel) {
           }
 
           MainTab.CHANNELS -> {
+            val syncStartedMsg = stringResource(R.string.ch_sync_triggered)
             ChannelsScreen(
               channels = savedChannels,
+              autoSyncFrequency = prefs.autoSyncFrequency,
+              lastBackgroundSyncAt = prefs.lastBackgroundSyncAt,
+              onSyncAllNow = {
+                requestNotifIfNeeded()
+                viewModel.syncAllChannelsNow(syncStartedMsg)
+              },
               onCheckNew = { ch ->
                 requestNotifIfNeeded()
                 viewModel.checkNewForChannel(ch)
@@ -378,6 +425,8 @@ private fun NexoRootContent(viewModel: NexoViewModel) {
         onSaveMp3Change = viewModel::setSaveAudioMp3,
         onFolderOrgChange = viewModel::setFolderOrganization,
         onLanguageChange = viewModel::setLanguage,
+        onAutoSyncFrequencyChange = viewModel::setAutoSyncFrequency,
+        onAutoSyncWifiOnlyChange = viewModel::setAutoSyncWifiOnly,
       )
     }
 

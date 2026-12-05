@@ -26,6 +26,18 @@ enum class AppLanguage(val code: String) {
   }
 }
 
+enum class AutoSyncFrequency(val hours: Int) {
+  OFF(0),
+  EVERY_6_HOURS(6),
+  EVERY_12_HOURS(12),
+  DAILY(24);
+
+  companion object {
+    fun fromHours(hours: Int): AutoSyncFrequency =
+      entries.firstOrNull { it.hours == hours } ?: OFF
+  }
+}
+
 data class AppPreferences(
   val viewLayoutMode: ViewLayoutMode = ViewLayoutMode.GRID_2,
   val concurrentDownloads: Int = 2,
@@ -36,6 +48,9 @@ data class AppPreferences(
   val language: AppLanguage = AppLanguage.SYSTEM,
   val hasCompletedOnboarding: Boolean = false,
   val hasCompletedDiscovery: Boolean = false,
+  val autoSyncFrequency: AutoSyncFrequency = AutoSyncFrequency.OFF,
+  val autoSyncWifiOnly: Boolean = true,
+  val lastBackgroundSyncAt: Long = 0L,
 )
 
 class UserPreferencesRepository(private val context: Context) {
@@ -49,6 +64,9 @@ class UserPreferencesRepository(private val context: Context) {
     val LANGUAGE = stringPreferencesKey("language")
     val ONBOARDING_DONE = booleanPreferencesKey("onboarding_done")
     val DISCOVERY_DONE = booleanPreferencesKey("discovery_done")
+    val AUTO_SYNC_HOURS = intPreferencesKey("auto_sync_hours")
+    val AUTO_SYNC_WIFI_ONLY = booleanPreferencesKey("auto_sync_wifi_only")
+    val LAST_BG_SYNC_AT = longPreferencesKey("last_bg_sync_at")
   }
 
   val preferences: Flow<AppPreferences> =
@@ -70,6 +88,9 @@ class UserPreferencesRepository(private val context: Context) {
         language = AppLanguage.fromCode(prefs[Keys.LANGUAGE]),
         hasCompletedOnboarding = prefs[Keys.ONBOARDING_DONE] ?: false,
         hasCompletedDiscovery = prefs[Keys.DISCOVERY_DONE] ?: false,
+        autoSyncFrequency = AutoSyncFrequency.fromHours(prefs[Keys.AUTO_SYNC_HOURS] ?: 0),
+        autoSyncWifiOnly = prefs[Keys.AUTO_SYNC_WIFI_ONLY] ?: true,
+        lastBackgroundSyncAt = prefs[Keys.LAST_BG_SYNC_AT] ?: 0L,
       )
     }
 
@@ -107,6 +128,18 @@ class UserPreferencesRepository(private val context: Context) {
 
   suspend fun markDiscoveryCompleted(done: Boolean) {
     context.nexoDataStore.edit { it[Keys.DISCOVERY_DONE] = done }
+  }
+
+  suspend fun setAutoSyncFrequency(frequency: AutoSyncFrequency) {
+    context.nexoDataStore.edit { it[Keys.AUTO_SYNC_HOURS] = frequency.hours }
+  }
+
+  suspend fun setAutoSyncWifiOnly(wifiOnly: Boolean) {
+    context.nexoDataStore.edit { it[Keys.AUTO_SYNC_WIFI_ONLY] = wifiOnly }
+  }
+
+  suspend fun setLastBackgroundSyncAt(timestampMs: Long) {
+    context.nexoDataStore.edit { it[Keys.LAST_BG_SYNC_AT] = timestampMs }
   }
 
   suspend fun resetTutorial() {

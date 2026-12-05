@@ -10,6 +10,8 @@ import android.view.Surface
 import android.view.TextureView
 import androidx.activity.compose.BackHandler
 import androidx.compose.animation.AnimatedVisibility
+import androidx.compose.animation.fadeIn
+import androidx.compose.animation.fadeOut
 import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.gestures.detectTapGestures
@@ -26,8 +28,10 @@ import androidx.compose.foundation.layout.navigationBarsPadding
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.statusBarsPadding
+import androidx.compose.foundation.pager.HorizontalPager
 import androidx.compose.foundation.pager.VerticalPager
 import androidx.compose.foundation.pager.rememberPagerState
+import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.rounded.ArrowBack
@@ -40,6 +44,7 @@ import androidx.compose.material.icons.rounded.Repeat
 import androidx.compose.material.icons.rounded.ScreenRotation
 import androidx.compose.material.icons.rounded.Share
 import androidx.compose.material.icons.rounded.Speed
+import androidx.compose.material.icons.rounded.VisibilityOff
 import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
 import androidx.compose.material3.MaterialTheme
@@ -59,10 +64,12 @@ import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.input.pointer.pointerInput
 import androidx.compose.ui.layout.ContentScale
 import androidx.compose.ui.platform.LocalContext
+import androidx.compose.ui.platform.LocalView
 import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.text.style.TextOverflow
@@ -83,6 +90,81 @@ import kotlin.math.min
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.launch
 
+internal sealed interface PlayerEntry {
+  val key: String
+
+  data class SingleMedia(val item: DownloadedMediaEntity) : PlayerEntry {
+    override val key: String = item.id
+  }
+
+  data class PhotoCarousel(
+    val groupKey: String,
+    val slides: List<DownloadedMediaEntity>,
+  ) : PlayerEntry {
+    override val key: String = "carousel:$groupKey"
+  }
+}
+
+internal fun buildPlayerEntries(
+  playlist: List<DownloadedMediaEntity>,
+  initialIndex: Int,
+): Pair<List<PlayerEntry>, Pair<Int, Int>> {
+  if (playlist.isEmpty()) return emptyList<PlayerEntry>() to (0 to 0)
+  val clampedInitial = initialIndex.coerceIn(0, playlist.lastIndex)
+  val targetItem = playlist[clampedInitial]
+
+  val photoGroups = linkedMapOf<String, MutableList<DownloadedMediaEntity>>()
+  val entries = mutableListOf<PlayerEntry>()
+  val groupPositions = mutableMapOf<String, Int>()
+
+  for (item in playlist) {
+    if (item.mediaType == MediaType.PHOTO_SLIDE) {
+      val gk = "${item.platformId}:${item.externalId}"
+      val bucket = photoGroups[gk]
+      if (bucket == null) {
+        val newList = mutableListOf(item)
+        photoGroups[gk] = newList
+        groupPositions[gk] = entries.size
+        entries.add(PlayerEntry.PhotoCarousel(gk, newList))
+      } else {
+        bucket.add(item)
+      }
+    } else {
+      entries.add(PlayerEntry.SingleMedia(item))
+    }
+  }
+
+  // Sort multi-slide photo carousels by PHOTO_N suffix when present so slides read in natural order
+  val normalizedEntries =
+    entries.map { entry ->
+      if (entry is PlayerEntry.PhotoCarousel && entry.slides.size > 1) {
+        val sorted =
+          entry.slides.sortedBy { slide ->
+            val idx = slide.id.substringAfter(":PHOTO_", "").toIntOrNull()
+            idx ?: Int.MAX_VALUE
+          }
+        entry.copy(slides = sorted)
+      } else {
+        entry
+      }
+    }
+
+  var initialEntryIdx = 0
+  var initialSlideIdx = 0
+  if (targetItem.mediaType == MediaType.PHOTO_SLIDE) {
+    val gk = "${targetItem.platformId}:${targetItem.externalId}"
+    initialEntryIdx = groupPositions[gk] ?: 0
+    val carousel = normalizedEntries.getOrNull(initialEntryIdx) as? PlayerEntry.PhotoCarousel
+    initialSlideIdx = carousel?.slides?.indexOfFirst { it.id == targetItem.id }?.coerceAtLeast(0) ?: 0
+  } else {
+    initialEntryIdx =
+      normalizedEntries.indexOfFirst { (it as? PlayerEntry.SingleMedia)?.item?.id == targetItem.id }
+        .coerceAtLeast(0)
+  }
+
+  return normalizedEntries to (initialEntryIdx to initialSlideIdx)
+}
+
 @Composable
 fun VideoPlayerScreen(
   playlist: List<DownloadedMediaEntity>,
@@ -93,7 +175,6 @@ fun VideoPlayerScreen(
 ) {
   val context = LocalContext.current
   val activity = remember(context) { LocaleHelper.findActivity(context) }
-  val colors = NexoTheme.colors
   val scope = rememberCoroutineScope()
 
   if (playlist.isEmpty()) {
@@ -101,15 +182,20 @@ fun VideoPlayerScreen(
     return
   }
 
+  val (entries, initialOffsets) =
+    remember(playlist, initialIndex) { buildPlayerEntries(playlist, initialIndex) }
+  val (initialEntryIndex, initialSlideIndex) = initialOffsets
+
   val pagerState =
     rememberPagerState(
-      initialPage = initialIndex.coerceIn(0, playlist.lastIndex),
-      pageCount = { playlist.size },
+      initialPage = initialEntryIndex.coerceIn(0, (entries.size - 1).coerceAtLeast(0)),
+      pageCount = { entries.size },
     )
 
   var isLandscape by remember { mutableStateOf(false) }
   var autoAdvance by remember { mutableStateOf(true) }
   var playbackSpeed by remember { mutableFloatStateOf(1.0f) }
+  var showControls by remember { mutableStateOf(true) }
 
   DisposableEffect(Unit) {
     onDispose {
@@ -128,54 +214,233 @@ fun VideoPlayerScreen(
   ) {
     VerticalPager(
       state = pagerState,
-      key = { idx -> playlist[idx].id },
+      key = { idx -> entries[idx].key },
       modifier = Modifier.fillMaxSize(),
     ) { page ->
-      val item = playlist[page]
+      val entry = entries[page]
       val isActivePage = pagerState.currentPage == page
-      val fileExists = remember(item.localUri) { isFilePresent(item.localUri) }
 
-      PlayerPageContent(
-        item = item,
-        isActivePage = isActivePage,
-        fileExists = fileExists,
-        playbackSpeed = playbackSpeed,
-        autoAdvance = autoAdvance,
-        onCycleSpeed = {
-          val speeds = listOf(0.5f, 1.0f, 1.25f, 1.5f, 2.0f)
-          val idx = speeds.indexOf(playbackSpeed)
-          playbackSpeed = speeds[(idx + 1) % speeds.size]
-        },
-        onToggleOrientation = {
-          isLandscape = !isLandscape
-          activity?.requestedOrientation =
-            if (isLandscape) ActivityInfo.SCREEN_ORIENTATION_SENSOR_LANDSCAPE
-            else ActivityInfo.SCREEN_ORIENTATION_UNSPECIFIED
-        },
-        onToggleAutoAdvance = { autoAdvance = !autoAdvance },
-        onCompleted = {
-          if (autoAdvance && page < playlist.lastIndex) {
-            scope.launch { pagerState.animateScrollToPage(page + 1) }
-          }
-        },
-        onShare = {
-          val mime =
-            when (item.mediaType) {
-              MediaType.VIDEO -> "video/mp4"
-              MediaType.PHOTO_SLIDE -> "image/jpeg"
-              MediaType.AUDIO -> "audio/mpeg"
+      when (entry) {
+        is PlayerEntry.SingleMedia -> {
+          val item = entry.item
+          val fileExists = remember(item.localUri) { isFilePresent(item.localUri) }
+          PlayerPageContent(
+            item = item,
+            isActivePage = isActivePage,
+            fileExists = fileExists,
+            showControls = showControls,
+            onToggleControls = { showControls = !showControls },
+            onHideControls = { showControls = false },
+            playbackSpeed = playbackSpeed,
+            autoAdvance = autoAdvance,
+            onCycleSpeed = {
+              val speeds = listOf(0.5f, 1.0f, 1.25f, 1.5f, 2.0f)
+              val idx = speeds.indexOf(playbackSpeed)
+              playbackSpeed = speeds[(idx + 1) % speeds.size]
+            },
+            onToggleOrientation = {
+              isLandscape = !isLandscape
+              activity?.requestedOrientation =
+                if (isLandscape) ActivityInfo.SCREEN_ORIENTATION_SENSOR_LANDSCAPE
+                else ActivityInfo.SCREEN_ORIENTATION_UNSPECIFIED
+            },
+            onToggleAutoAdvance = { autoAdvance = !autoAdvance },
+            onCompleted = {
+              if (autoAdvance && page < entries.lastIndex) {
+                scope.launch { pagerState.animateScrollToPage(page + 1) }
+              }
+            },
+            onShare = {
+              val mime =
+                when (item.mediaType) {
+                  MediaType.VIDEO -> "video/mp4"
+                  MediaType.PHOTO_SLIDE -> "image/jpeg"
+                  MediaType.AUDIO -> "audio/mpeg"
+                }
+              shareMediaUri(context, item.localUri, item.title, mime)
+            },
+            onDelete = {
+              onDeleteItem(item)
+              if (playlist.size <= 1) onClose()
+            },
+            onClose = {
+              activity?.requestedOrientation = ActivityInfo.SCREEN_ORIENTATION_UNSPECIFIED
+              onClose()
+            },
+          )
+        }
+
+        is PlayerEntry.PhotoCarousel -> {
+          PhotoCarouselPageContent(
+            slides = entry.slides,
+            initialSlideIndex = if (page == initialEntryIndex) initialSlideIndex else 0,
+            isFilePresent = isFilePresent,
+            showControls = showControls,
+            onToggleControls = { showControls = !showControls },
+            onHideControls = { showControls = false },
+            onToggleOrientation = {
+              isLandscape = !isLandscape
+              activity?.requestedOrientation =
+                if (isLandscape) ActivityInfo.SCREEN_ORIENTATION_SENSOR_LANDSCAPE
+                else ActivityInfo.SCREEN_ORIENTATION_UNSPECIFIED
+            },
+            onShare = { slide ->
+              shareMediaUri(context, slide.localUri, slide.title, "image/jpeg")
+            },
+            onDelete = { slide ->
+              onDeleteItem(slide)
+              if (playlist.size <= 1) onClose()
+            },
+            onClose = {
+              activity?.requestedOrientation = ActivityInfo.SCREEN_ORIENTATION_UNSPECIFIED
+              onClose()
+            },
+          )
+        }
+      }
+    }
+  }
+}
+
+@Composable
+private fun PhotoCarouselPageContent(
+  slides: List<DownloadedMediaEntity>,
+  initialSlideIndex: Int,
+  isFilePresent: (String) -> Boolean,
+  showControls: Boolean,
+  onToggleControls: () -> Unit,
+  onHideControls: () -> Unit,
+  onToggleOrientation: () -> Unit,
+  onShare: (DownloadedMediaEntity) -> Unit,
+  onDelete: (DownloadedMediaEntity) -> Unit,
+  onClose: () -> Unit,
+) {
+  val colors = NexoTheme.colors
+  val slidePagerState =
+    rememberPagerState(
+      initialPage = initialSlideIndex.coerceIn(0, (slides.size - 1).coerceAtLeast(0)),
+      pageCount = { slides.size },
+    )
+  val currentSlide = slides.getOrNull(slidePagerState.currentPage) ?: slides.first()
+
+  Box(
+    modifier =
+      Modifier
+        .fillMaxSize()
+        .pointerInput(slides) {
+          detectTapGestures(onTap = { onToggleControls() })
+        }
+  ) {
+    HorizontalPager(
+      state = slidePagerState,
+      key = { idx -> slides[idx].id },
+      modifier = Modifier.fillMaxSize().testTag("photo_carousel_pager"),
+    ) { slideIdx ->
+      val slide = slides[slideIdx]
+      val exists = remember(slide.localUri) { isFilePresent(slide.localUri) }
+      if (!exists) {
+        Column(
+          modifier = Modifier.fillMaxSize().padding(NexoSpacing.xl),
+          horizontalAlignment = Alignment.CenterHorizontally,
+          verticalArrangement = Arrangement.Center,
+        ) {
+          Icon(
+            imageVector = Icons.Rounded.ErrorOutline,
+            contentDescription = null,
+            tint = colors.errorCoral,
+            modifier = Modifier.size(48.dp),
+          )
+          Spacer(Modifier.height(8.dp))
+          Text(
+            text = stringResource(R.string.player_file_missing),
+            color = Color.White,
+            style = MaterialTheme.typography.titleMedium,
+          )
+        }
+      } else {
+        AsyncImage(
+          model = slide.localUri,
+          contentDescription = slide.title,
+          contentScale = ContentScale.Fit,
+          modifier = Modifier.fillMaxSize(),
+        )
+      }
+    }
+
+    AnimatedVisibility(
+      visible = showControls,
+      enter = fadeIn(),
+      exit = fadeOut(),
+      modifier = Modifier.fillMaxSize(),
+    ) {
+      Box(modifier = Modifier.fillMaxSize().background(Color.Black.copy(alpha = 0.25f))) {
+        PlayerTopBar(
+          onClose = onClose,
+          onHideControls = onHideControls,
+          onToggleOrientation = onToggleOrientation,
+          onShare = { onShare(currentSlide) },
+          onDelete = { onDelete(currentSlide) },
+          modifier = Modifier.align(Alignment.TopCenter),
+        )
+
+        Column(
+          modifier =
+            Modifier
+              .align(Alignment.BottomCenter)
+              .fillMaxWidth()
+              .navigationBarsPadding()
+              .padding(NexoSpacing.md),
+          verticalArrangement = Arrangement.spacedBy(6.dp),
+        ) {
+          if (slides.size > 1) {
+            Row(
+              modifier = Modifier.fillMaxWidth(),
+              horizontalArrangement = Arrangement.SpaceBetween,
+              verticalAlignment = Alignment.CenterVertically,
+            ) {
+              Surface(
+                shape = RoundedCornerShape(999.dp),
+                color = Color.Black.copy(alpha = 0.6f),
+                modifier = Modifier.testTag("photo_carousel_counter"),
+              ) {
+                Text(
+                  text = stringResource(R.string.player_slide_counter, slidePagerState.currentPage + 1, slides.size),
+                  style = MaterialTheme.typography.labelSmall,
+                  color = Color.White,
+                  modifier = Modifier.padding(horizontal = 10.dp, vertical = 4.dp),
+                )
+              }
+              Row(
+                horizontalArrangement = Arrangement.spacedBy(5.dp),
+                verticalAlignment = Alignment.CenterVertically,
+              ) {
+                slides.indices.take(12).forEach { dotIdx ->
+                  val active = dotIdx == slidePagerState.currentPage
+                  Box(
+                    modifier =
+                      Modifier
+                        .size(if (active) 8.dp else 6.dp)
+                        .clip(CircleShape)
+                        .background(if (active) colors.primaryGlow else Color.White.copy(alpha = 0.45f))
+                  )
+                }
+              }
             }
-          shareMediaUri(context, item.localUri, item.title, mime)
-        },
-        onDelete = {
-          onDeleteItem(item)
-          if (playlist.size <= 1) onClose()
-        },
-        onClose = {
-          activity?.requestedOrientation = ActivityInfo.SCREEN_ORIENTATION_UNSPECIFIED
-          onClose()
-        },
-      )
+          }
+          Text(
+            text = "@${currentSlide.channelHandle}",
+            style = MaterialTheme.typography.titleMedium,
+            color = Color.White,
+          )
+          Text(
+            text = "${currentSlide.title} • ${formatFileBytes(currentSlide.fileSizeBytes)}",
+            style = MaterialTheme.typography.bodyMedium,
+            color = Color.White.copy(alpha = 0.85f),
+            maxLines = 2,
+            overflow = TextOverflow.Ellipsis,
+          )
+        }
+      }
     }
   }
 }
@@ -185,6 +450,9 @@ private fun PlayerPageContent(
   item: DownloadedMediaEntity,
   isActivePage: Boolean,
   fileExists: Boolean,
+  showControls: Boolean,
+  onToggleControls: () -> Unit,
+  onHideControls: () -> Unit,
   playbackSpeed: Float,
   autoAdvance: Boolean,
   onCycleSpeed: () -> Unit,
@@ -196,9 +464,9 @@ private fun PlayerPageContent(
   onClose: () -> Unit,
 ) {
   val context = LocalContext.current
+  val view = LocalView.current
   val colors = NexoTheme.colors
 
-  var showControls by remember { mutableStateOf(true) }
   var isPlaying by remember { mutableStateOf(true) }
   var isVideoRendered by remember(item.id) { mutableStateOf(false) }
   var durationMs by remember(item.id) { mutableIntStateOf(0) }
@@ -207,6 +475,15 @@ private fun PlayerPageContent(
   var videoHeight by remember(item.id) { mutableIntStateOf(0) }
   var activeSurface by remember(item.id) { mutableStateOf<Surface?>(null) }
   var mediaPlayer by remember { mutableStateOf<MediaPlayer?>(null) }
+
+  // Keep screen awake while video is actively playing on the visible page
+  val shouldKeepScreenOn = isActivePage && isPlaying && fileExists && item.mediaType == MediaType.VIDEO
+  DisposableEffect(view, shouldKeepScreenOn) {
+    view.keepScreenOn = shouldKeepScreenOn
+    onDispose {
+      view.keepScreenOn = false
+    }
+  }
 
   DisposableEffect(item.id, isActivePage, fileExists) {
     if (!isActivePage || !fileExists || item.mediaType == MediaType.PHOTO_SLIDE) {
@@ -270,7 +547,6 @@ private fun PlayerPageContent(
     }
   }
 
-  // Bind surface whenever TextureView surface becomes available or recreates
   LaunchedEffect(mediaPlayer, activeSurface, isActivePage) {
     val mp = mediaPlayer ?: return@LaunchedEffect
     if (isActivePage && item.mediaType == MediaType.VIDEO) {
@@ -304,7 +580,7 @@ private fun PlayerPageContent(
         .fillMaxSize()
         .pointerInput(mediaPlayer) {
           detectTapGestures(
-            onTap = { showControls = !showControls },
+            onTap = { onToggleControls() },
             onDoubleTap = { offset ->
               val mp = mediaPlayer ?: return@detectTapGestures
               val delta = if (offset.x < size.width / 2f) -10_000 else 10_000
@@ -324,13 +600,6 @@ private fun PlayerPageContent(
         Icon(Icons.Rounded.ErrorOutline, contentDescription = null, tint = colors.errorCoral, modifier = Modifier.size(48.dp))
         Text(stringResource(R.string.player_file_missing), color = Color.White, style = MaterialTheme.typography.titleMedium)
       }
-    } else if (item.mediaType == MediaType.PHOTO_SLIDE) {
-      AsyncImage(
-        model = item.localUri,
-        contentDescription = item.title,
-        contentScale = ContentScale.Fit,
-        modifier = Modifier.fillMaxSize(),
-      )
     } else if (item.mediaType == MediaType.AUDIO) {
       Box(modifier = Modifier.fillMaxSize(), contentAlignment = Alignment.Center) {
         Surface(
@@ -359,7 +628,6 @@ private fun PlayerPageContent(
             Modifier.fillMaxSize()
           }
 
-        // TextureView composites properly inside Compose VerticalPager without SurfaceView Z-order blackouts
         AndroidView(
           factory = { ctx ->
             TextureView(ctx).apply {
@@ -387,7 +655,6 @@ private fun PlayerPageContent(
           modifier = boxModifier,
         )
 
-        // Show decoded thumbnail frame cleanly until MediaPlayer renders first frame on the TextureView
         if (!isVideoRendered || !isActivePage) {
           LocalMediaThumbnail(
             localUri = item.localUri,
@@ -401,30 +668,19 @@ private fun PlayerPageContent(
 
     AnimatedVisibility(
       visible = showControls,
+      enter = fadeIn(),
+      exit = fadeOut(),
       modifier = Modifier.fillMaxSize(),
     ) {
       Box(modifier = Modifier.fillMaxSize().background(Color.Black.copy(alpha = 0.35f))) {
-        // Top Bar
-        Row(
-          modifier = Modifier.align(Alignment.TopCenter).fillMaxWidth().statusBarsPadding().padding(NexoSpacing.sm),
-          verticalAlignment = Alignment.CenterVertically,
-          horizontalArrangement = Arrangement.SpaceBetween,
-        ) {
-          IconButton(onClick = onClose, modifier = Modifier.testTag("player_back_btn")) {
-            Icon(Icons.AutoMirrored.Rounded.ArrowBack, contentDescription = stringResource(R.string.action_back), tint = Color.White)
-          }
-          Row(horizontalArrangement = Arrangement.spacedBy(4.dp)) {
-            IconButton(onClick = onToggleOrientation, modifier = Modifier.testTag("player_rotate_btn")) {
-              Icon(Icons.Rounded.ScreenRotation, contentDescription = stringResource(R.string.player_rotate), tint = Color.White)
-            }
-            IconButton(onClick = onShare) {
-              Icon(Icons.Rounded.Share, contentDescription = stringResource(R.string.action_share), tint = Color.White)
-            }
-            IconButton(onClick = onDelete) {
-              Icon(Icons.Rounded.Delete, contentDescription = stringResource(R.string.action_delete), tint = colors.errorCoral)
-            }
-          }
-        }
+        PlayerTopBar(
+          onClose = onClose,
+          onHideControls = onHideControls,
+          onToggleOrientation = onToggleOrientation,
+          onShare = onShare,
+          onDelete = onDelete,
+          modifier = Modifier.align(Alignment.TopCenter),
+        )
 
         // Center Play/Pause
         if (fileExists && item.mediaType != MediaType.PHOTO_SLIDE) {
@@ -526,6 +782,41 @@ private fun PlayerPageContent(
             }
           }
         }
+      }
+    }
+  }
+}
+
+@Composable
+private fun PlayerTopBar(
+  onClose: () -> Unit,
+  onHideControls: () -> Unit,
+  onToggleOrientation: () -> Unit,
+  onShare: () -> Unit,
+  onDelete: () -> Unit,
+  modifier: Modifier = Modifier,
+) {
+  val colors = NexoTheme.colors
+  Row(
+    modifier = modifier.fillMaxWidth().statusBarsPadding().padding(NexoSpacing.sm),
+    verticalAlignment = Alignment.CenterVertically,
+    horizontalArrangement = Arrangement.SpaceBetween,
+  ) {
+    IconButton(onClick = onClose, modifier = Modifier.testTag("player_back_btn")) {
+      Icon(Icons.AutoMirrored.Rounded.ArrowBack, contentDescription = stringResource(R.string.action_back), tint = Color.White)
+    }
+    Row(horizontalArrangement = Arrangement.spacedBy(4.dp)) {
+      IconButton(onClick = onHideControls, modifier = Modifier.testTag("player_clean_mode_btn")) {
+        Icon(Icons.Rounded.VisibilityOff, contentDescription = stringResource(R.string.player_clean_mode), tint = Color.White)
+      }
+      IconButton(onClick = onToggleOrientation, modifier = Modifier.testTag("player_rotate_btn")) {
+        Icon(Icons.Rounded.ScreenRotation, contentDescription = stringResource(R.string.player_rotate), tint = Color.White)
+      }
+      IconButton(onClick = onShare) {
+        Icon(Icons.Rounded.Share, contentDescription = stringResource(R.string.action_share), tint = Color.White)
+      }
+      IconButton(onClick = onDelete) {
+        Icon(Icons.Rounded.Delete, contentDescription = stringResource(R.string.action_delete), tint = colors.errorCoral)
       }
     }
   }

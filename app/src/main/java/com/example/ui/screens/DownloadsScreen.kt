@@ -72,6 +72,7 @@ import com.example.R
 import com.example.data.local.DownloadStatus
 import com.example.data.local.DownloadTaskEntity
 import com.example.ui.DownloadFilter
+import com.example.ui.DownloadSortOrder
 import com.example.ui.components.NexoEmptyState
 import com.example.ui.components.NexoScreenHeader
 import com.example.ui.components.formatFileBytes
@@ -82,7 +83,9 @@ import com.example.ui.theme.NexoTheme
 fun DownloadsScreen(
   tasks: List<DownloadTaskEntity>,
   activeFilter: DownloadFilter,
+  sortOrder: DownloadSortOrder,
   onSelectFilter: (DownloadFilter) -> Unit,
+  onSelectSortOrder: (DownloadSortOrder) -> Unit,
   onPauseAll: () -> Unit,
   onResumeAll: () -> Unit,
   onRetryFailed: () -> Unit,
@@ -115,13 +118,27 @@ fun DownloadsScreen(
       }
     }
 
-  var localOrdered by remember { mutableStateOf(filteredTasks) }
+  val sortedTasks =
+    remember(filteredTasks, sortOrder) {
+      when (sortOrder) {
+        DownloadSortOrder.DEFAULT -> filteredTasks
+        DownloadSortOrder.NAME_ASC -> filteredTasks.sortedBy { it.title }
+        DownloadSortOrder.SIZE_DESC -> filteredTasks.sortedByDescending { it.totalBytes.coerceAtLeast(it.bytesDownloaded) }
+        DownloadSortOrder.PROGRESS_DESC -> filteredTasks.sortedByDescending {
+          if (it.totalBytes > 0) (it.bytesDownloaded.toFloat() / it.totalBytes.toFloat()).coerceIn(0f, 1f)
+          else if (it.status == DownloadStatus.COMPLETED) 1f else 0f
+        }
+        DownloadSortOrder.SPEED_DESC -> filteredTasks.sortedByDescending { it.speedBytesPerSec }
+      }
+    }
+
+  var localOrdered by remember { mutableStateOf(sortedTasks) }
   var draggedId by remember { mutableStateOf<String?>(null) }
   var dragOffsetY by remember { mutableFloatStateOf(0f) }
 
-  LaunchedEffect(filteredTasks, draggedId) {
+  LaunchedEffect(sortedTasks, draggedId) {
     if (draggedId == null) {
-      localOrdered = filteredTasks
+      localOrdered = sortedTasks
     }
   }
 
@@ -232,6 +249,45 @@ fun DownloadsScreen(
               labelColor = colors.textSecondary,
             ),
           modifier = Modifier.testTag("dl_filter_${filter.name.lowercase()}"),
+        )
+      }
+    }
+
+    Spacer(Modifier.height(4.dp))
+
+    // Sort Order Selection Chips
+    Row(
+      modifier = Modifier.fillMaxWidth().horizontalScroll(rememberScrollState()),
+      horizontalArrangement = Arrangement.spacedBy(6.dp),
+      verticalAlignment = Alignment.CenterVertically,
+    ) {
+      Text(
+        text = stringResource(R.string.dl_sort_label) + ":",
+        style = MaterialTheme.typography.labelSmall,
+        color = colors.textSecondary,
+      )
+      val sortDefs =
+        listOf(
+          DownloadSortOrder.DEFAULT to R.string.dl_sort_default,
+          DownloadSortOrder.NAME_ASC to R.string.dl_sort_name,
+          DownloadSortOrder.SIZE_DESC to R.string.dl_sort_size,
+          DownloadSortOrder.PROGRESS_DESC to R.string.dl_sort_progress,
+          DownloadSortOrder.SPEED_DESC to R.string.dl_sort_speed,
+        )
+      sortDefs.forEach { (order, labelRes) ->
+        val selected = sortOrder == order
+        FilterChip(
+          selected = selected,
+          onClick = { onSelectSortOrder(order) },
+          label = { Text(stringResource(labelRes), style = MaterialTheme.typography.labelSmall) },
+          colors =
+            FilterChipDefaults.filterChipColors(
+              selectedContainerColor = colors.surfaceElevated,
+              selectedLabelColor = colors.primaryGlow,
+              containerColor = colors.surface,
+              labelColor = colors.textSecondary,
+            ),
+          modifier = Modifier.testTag("dl_sort_${order.name.lowercase()}"),
         )
       }
     }

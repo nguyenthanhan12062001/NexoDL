@@ -46,6 +46,8 @@
     <string name="view_mode_grid2">2-Col Grid</string>
     <string name="view_mode_grid3">3-Col Grid</string>
     <string name="view_mode_list">List View</string>
+    <string name="clipboard_detected_title">Link found in clipboard</string>
+    <string name="clipboard_scan_btn">Paste &amp; Scan</string>
 
     <!-- Downloads Tab -->
     <string name="dl_title">Download Center</string>
@@ -69,6 +71,12 @@
     <string name="dl_retrying_in">Retrying (%1$d/3) in %2$ds…</string>
     <string name="dl_empty_title">Download Queue is Empty</string>
     <string name="dl_empty_desc">Select videos in the Scan tab or check saved channels to start batch downloading.</string>
+    <string name="dl_sort_label">Sort</string>
+    <string name="dl_sort_default">Default Priority</string>
+    <string name="dl_sort_name">Title A-Z</string>
+    <string name="dl_sort_size">Largest Size</string>
+    <string name="dl_sort_progress">Highest Progress</string>
+    <string name="dl_sort_speed">Fastest Speed</string>
 
     <!-- Library & Player & Storage -->
     <string name="lib_title">Media Library</string>
@@ -92,6 +100,8 @@
     <string name="player_autoplay_on">Auto-Next ON</string>
     <string name="player_autoplay_off">Auto-Next OFF</string>
     <string name="player_file_missing">File missing from device storage</string>
+    <string name="player_clean_mode">Hide controls</string>
+    <string name="player_slide_counter">%1$d / %2$d</string>
     <string name="storage_title">Storage Manager</string>
     <string name="storage_total_used">Total Downloaded</string>
     <string name="storage_total_files">Media Files</string>
@@ -107,6 +117,12 @@
     <string name="ch_subtitle">Saved creators, download rules &amp; app info</string>
     <string name="ch_saved_header">Saved Channels (%1$d)</string>
     <string name="ch_check_new">Check New Videos</string>
+    <string name="ch_sync_all_now">Sync All</string>
+    <string name="ch_sync_triggered">Checking saved channels for new posts…</string>
+    <string name="ch_autosync_title">Background Auto-Sync: %1$s</string>
+    <string name="ch_autosync_detail">%1$d auto-sync channel(s) • Last run: %2$s</string>
+    <string name="ch_autosync_never">Never</string>
+    <string name="ch_autosync_config">Schedule</string>
     <string name="ch_platforms_header">Supported Platforms</string>
     <string name="ch_platform_coming_soon">Architecture Ready (Coming Soon)</string>
     <string name="ch_empty_title">No Saved Channels</string>
@@ -134,6 +150,12 @@
     <string name="settings_lang_en">English</string>
     <string name="settings_lang_vi">Tiếng Việt</string>
     <string name="settings_lang_id">Bahasa Indonesia</string>
+    <string name="settings_auto_sync">Background Channel Sync</string>
+    <string name="settings_sync_off">Off</string>
+    <string name="settings_sync_6h">Every 6h</string>
+    <string name="settings_sync_12h">Every 12h</string>
+    <string name="settings_sync_24h">Daily</string>
+    <string name="settings_sync_wifi_only">Auto-sync on Wi-Fi only</string>
 
     <string name="about_title">About NexoDL</string>
     <string name="about_author_label">Author</string>
@@ -151,6 +173,9 @@
     <string name="captcha_done_btn">Verified — Resume</string>
     <string name="captcha_detected_videos">Detected %1$d videos — ready to import</string>
     <string name="captcha_import_btn">Import %1$d Videos &amp; Resume</string>
+    <string name="captcha_auto_scroll">Auto-scroll to load more videos</string>
+    <string name="captcha_auto_scrolling">Auto-scrolling feed… Tap to stop</string>
+    <string name="captcha_scroll_end">Reached end of loaded feed</string>
 
     <!-- Onboarding & Feature Discovery -->
     <string name="onb_welcome_1_title">Batch Profile Scanning</string>

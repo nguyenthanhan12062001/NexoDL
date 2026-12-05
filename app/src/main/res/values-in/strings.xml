@@ -46,6 +46,8 @@
     <string name="view_mode_grid2">Grid 2 Kolom</string>
     <string name="view_mode_grid3">Grid 3 Kolom</string>
     <string name="view_mode_list">Tampilan Daftar</string>
+    <string name="clipboard_detected_title">Tautan terdeteksi di papan klip</string>
+    <string name="clipboard_scan_btn">Tempel &amp; Pindai</string>
 
     <!-- Downloads Tab -->
     <string name="dl_title">Pusat Unduhan</string>
@@ -69,6 +71,12 @@
     <string name="dl_retrying_in">Mencoba lagi (%1$d/3) dalam %2$dd…</string>
     <string name="dl_empty_title">Antrean Unduhan Kosong</string>
     <string name="dl_empty_desc">Pilih video di tab Pindai atau periksa saluran tersimpan untuk mulai mengunduh massal.</string>
+    <string name="dl_sort_label">Urutkan</string>
+    <string name="dl_sort_default">Prioritas Default</string>
+    <string name="dl_sort_name">Nama A-Z</string>
+    <string name="dl_sort_size">Ukuran Terbesar</string>
+    <string name="dl_sort_progress">Progres Tertinggi</string>
+    <string name="dl_sort_speed">Kecepatan Tercepat</string>
 
     <!-- Library & Player & Storage -->
     <string name="lib_title">Pustaka Media</string>
@@ -92,6 +100,8 @@
     <string name="player_autoplay_on">Putar Lanjut AKTIF</string>
     <string name="player_autoplay_off">Putar Lanjut MATI</string>
     <string name="player_file_missing">File tidak ditemukan di penyimpanan perangkat</string>
+    <string name="player_clean_mode">Sembunyikan kontrol</string>
+    <string name="player_slide_counter">%1$d / %2$d</string>
     <string name="storage_title">Pengelola Penyimpanan</string>
     <string name="storage_total_used">Total Terunduh</string>
     <string name="storage_total_files">File Media</string>
@@ -107,6 +117,12 @@
     <string name="ch_subtitle">Kreator tersimpan, aturan unduhan &amp; info aplikasi</string>
     <string name="ch_saved_header">Saluran Tersimpan (%1$d)</string>
     <string name="ch_check_new">Periksa Video Baru</string>
+    <string name="ch_sync_all_now">Sinkronkan Semua</string>
+    <string name="ch_sync_triggered">Memeriksa unggahan baru di saluran tersimpan…</string>
+    <string name="ch_autosync_title">Sinkronisasi Latar: %1$s</string>
+    <string name="ch_autosync_detail">%1$d saluran otomatis • Terakhir: %2$s</string>
+    <string name="ch_autosync_never">Belum pernah</string>
+    <string name="ch_autosync_config">Jadwal</string>
     <string name="ch_platforms_header">Platform Didukung</string>
     <string name="ch_platform_coming_soon">Arsitektur Siap (Segera Hadir)</string>
     <string name="ch_empty_title">Belum Ada Saluran Tersimpan</string>
@@ -134,6 +150,12 @@
     <string name="settings_lang_en">English</string>
     <string name="settings_lang_vi">Tiếng Việt</string>
     <string name="settings_lang_id">Bahasa Indonesia</string>
+    <string name="settings_auto_sync">Sinkronisasi Saluran Latar</string>
+    <string name="settings_sync_off">Mati</string>
+    <string name="settings_sync_6h">Tiap 6 jam</string>
+    <string name="settings_sync_12h">Tiap 12 jam</string>
+    <string name="settings_sync_24h">Harian</string>
+    <string name="settings_sync_wifi_only">Sinkronkan hanya di Wi-Fi</string>
 
     <string name="about_title">Tentang NexoDL</string>
     <string name="about_author_label">Penulis</string>
@@ -151,6 +173,9 @@
     <string name="captcha_done_btn">Terverifikasi — Lanjutkan</string>
     <string name="captcha_detected_videos">Terdeteksi %1$d video — siap diimpor</string>
     <string name="captcha_import_btn">Impor %1$d Video &amp; Lanjutkan</string>
+    <string name="captcha_auto_scroll">Gulir otomatis untuk memuat lebih banyak</string>
+    <string name="captcha_auto_scrolling">Menggulir otomatis… Ketuk untuk henti</string>
+    <string name="captcha_scroll_end">Mencapai akhir daftar yang dimuat</string>
 
     <!-- Onboarding & Feature Discovery -->
     <string name="onb_welcome_1_title">Pindai Profil Massal</string>

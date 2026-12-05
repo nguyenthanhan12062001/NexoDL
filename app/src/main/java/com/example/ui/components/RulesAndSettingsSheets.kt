@@ -47,6 +47,7 @@ import com.example.R
 import com.example.data.local.AppLanguage
 import com.example.data.local.AppPreferences
 import com.example.data.local.AudioMode
+import com.example.data.local.AutoSyncFrequency
 import com.example.data.local.FolderOrganizationMode
 import com.example.data.local.SavedChannelEntity
 import com.example.ui.theme.NexoSpacing
@@ -203,6 +204,8 @@ fun AdvancedSettingsSheet(
   onSaveMp3Change: (Boolean) -> Unit,
   onFolderOrgChange: (FolderOrganizationMode) -> Unit,
   onLanguageChange: (AppLanguage) -> Unit,
+  onAutoSyncFrequencyChange: (AutoSyncFrequency) -> Unit = {},
+  onAutoSyncWifiOnlyChange: (Boolean) -> Unit = {},
 ) {
   val colors = NexoTheme.colors
   var concurrent by remember(prefs.concurrentDownloads) { mutableIntStateOf(prefs.concurrentDownloads) }
@@ -344,6 +347,41 @@ fun AdvancedSettingsSheet(
             modifier = Modifier.testTag("lang_chip_${lang.code}"),
           )
         }
+      }
+
+      HorizontalDivider(color = colors.borderSubtle)
+      Text(stringResource(R.string.settings_auto_sync), style = MaterialTheme.typography.labelLarge, color = colors.textSecondary)
+      FlowRow(
+        horizontalArrangement = Arrangement.spacedBy(8.dp),
+        verticalArrangement = Arrangement.spacedBy(6.dp),
+      ) {
+        listOf(
+          AutoSyncFrequency.OFF to R.string.settings_sync_off,
+          AutoSyncFrequency.EVERY_6_HOURS to R.string.settings_sync_6h,
+          AutoSyncFrequency.EVERY_12_HOURS to R.string.settings_sync_12h,
+          AutoSyncFrequency.DAILY to R.string.settings_sync_24h,
+        ).forEach { (freq, labelRes) ->
+          FilterChip(
+            selected = prefs.autoSyncFrequency == freq,
+            onClick = { onAutoSyncFrequencyChange(freq) },
+            label = { Text(stringResource(labelRes), style = MaterialTheme.typography.labelSmall) },
+            colors = FilterChipDefaults.filterChipColors(selectedContainerColor = colors.primary),
+            modifier = Modifier.testTag("autosync_chip_${freq.hours}"),
+          )
+        }
+      }
+
+      Row(
+        modifier = Modifier.fillMaxWidth(),
+        verticalAlignment = Alignment.CenterVertically,
+        horizontalArrangement = Arrangement.SpaceBetween,
+      ) {
+        Text(stringResource(R.string.settings_sync_wifi_only), style = MaterialTheme.typography.bodyLarge, color = colors.textPrimary)
+        Switch(
+          checked = prefs.autoSyncWifiOnly,
+          onCheckedChange = onAutoSyncWifiOnlyChange,
+          modifier = Modifier.testTag("autosync_wifi_switch"),
+        )
       }
     }
   }

@@ -1,5 +1,6 @@
 package com.example.ui
 
+import android.content.Context
 import androidx.lifecycle.ViewModel
 import androidx.lifecycle.ViewModelProvider
 import androidx.lifecycle.viewModelScope
@@ -7,6 +8,7 @@ import com.example.NexoDlApp
 import com.example.data.local.AppLanguage
 import com.example.data.local.AppPreferences
 import com.example.data.local.AudioMode
+import com.example.data.local.AutoSyncFrequency
 import com.example.data.local.DownloadStatus
 import com.example.data.local.DownloadTaskEntity
 import com.example.data.local.DownloadedMediaEntity
@@ -29,6 +31,8 @@ import com.example.extractor.PlatformType
 import com.example.extractor.ProfileSummary
 import com.example.extractor.ScanEvent
 import com.example.extractor.ScanMode
+import com.example.sync.ChannelRuleFilter
+import com.example.sync.ChannelSyncScheduler
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.Job
 import kotlinx.coroutines.flow.MutableStateFlow
@@ -59,6 +63,14 @@ enum class DownloadFilter {
   PAUSED,
 }
 
+enum class DownloadSortOrder {
+  DEFAULT,
+  NAME_ASC,
+  SIZE_DESC,
+  PROGRESS_DESC,
+  SPEED_DESC,
+}
+
 data class ScannerUiState(
   val inputText: String = "",
   val scanMode: ScanMode = ScanMode.LATEST_30,
@@ -86,6 +98,7 @@ data class StorageOverviewState(
 )
 
 class NexoViewModel(
+  private val appContext: Context,
   private val repository: NexoRepository,
   private val prefsRepo: UserPreferencesRepository,
   private val extractorRegistry: ExtractorRegistry,
@@ -103,8 +116,15 @@ class NexoViewModel(
   private val _downloadFilter = MutableStateFlow(DownloadFilter.ALL)
   val downloadFilter: StateFlow<DownloadFilter> = _downloadFilter.asStateFlow()
 
+  private val _downloadSortOrder = MutableStateFlow(DownloadSortOrder.DEFAULT)
+  val downloadSortOrder: StateFlow<DownloadSortOrder> = _downloadSortOrder.asStateFlow()
+
   private val _toastMessage = MutableStateFlow<String?>(null)
   val toastMessage: StateFlow<String?> = _toastMessage.asStateFlow()
+
+  private val _clipboardSuggestion = MutableStateFlow<String?>(null)
+  val clipboardSuggestion: StateFlow<String?> = _clipboardSuggestion.asStateFlow()
+  private var lastDismissedClip: String? = null
 
   val preferences: StateFlow<AppPreferences> =
     prefsRepo.preferences.stateIn(viewModelScope, SharingStarted.Eagerly, AppPreferences())
@@ -178,9 +198,49 @@ class NexoViewModel(
     _scannerState.update { it.copy(scanMode = mode) }
   }
 
+  fun extractSupportedLink(rawText: String): String? {
+    val trimmed = rawText.trim()
+    if (trimmed.isBlank()) return null
+    val urlMatch = Regex("https?://[^\\s\"'<>]+").find(trimmed)?.value
+    if (urlMatch != null && extractorRegistry.resolveExtractor(urlMatch) != null) {
+      return urlMatch
+    }
+    val handleMatch = Regex("@[A-Za-z0-9._]{2,40}").find(trimmed)?.value
+    if (handleMatch != null && extractorRegistry.resolveExtractor(handleMatch) != null) {
+      return handleMatch
+    }
+    return null
+  }
+
+  fun onClipboardTextObserved(rawText: String) {
+    val candidate = extractSupportedLink(rawText) ?: return
+    if (candidate == lastDismissedClip) return
+    if (candidate == _scannerState.value.inputText.trim()) return
+    _clipboardSuggestion.value = candidate
+  }
+
+  fun acceptClipboardSuggestion(autoScan: Boolean = true) {
+    val link = _clipboardSuggestion.value ?: return
+    _clipboardSuggestion.value = null
+    lastDismissedClip = link
+    _activeTab.value = MainTab.SCAN
+    _scannerState.update { it.copy(inputText = link, errorMessage = null) }
+    if (autoScan) {
+      startScan(link, _scannerState.value.scanMode)
+    }
+  }
+
+  fun dismissClipboardSuggestion() {
+    lastDismissedClip = _clipboardSuggestion.value
+    _clipboardSuggestion.value = null
+  }
+
   fun handleSharedLink(rawText: String) {
-    val urlMatch = Regex("https?://\\S+").find(rawText)?.value ?: rawText.trim()
+    val urlMatch = extractSupportedLink(rawText) ?: Regex("https?://\\S+").find(rawText)?.value ?: rawText.trim()
     if (urlMatch.isNotBlank()) {
+      if (_clipboardSuggestion.value == urlMatch) {
+        _clipboardSuggestion.value = null
+      }
       _activeTab.value = MainTab.SCAN
       _scannerState.update { it.copy(inputText = urlMatch, errorMessage = null) }
       startScan(urlMatch, _scannerState.value.scanMode)
@@ -444,31 +504,13 @@ class NexoViewModel(
     posts: List<MediaPost>,
     rules: SavedChannelEntity,
     downloadedIds: Set<String>,
-  ): List<MediaPost> {
-    val accepted = mutableListOf<MediaPost>()
-    for (post in posts) {
-      if (downloadedIds.contains(post.externalId)) {
-        liveBus.log(LogLevel.WARNING, "Skipped duplicate: ${post.title}")
-        continue
-      }
-      if (rules.minDurationSec > 0 && post.durationSec in 1 until rules.minDurationSec) {
-        liveBus.log(
-          LogLevel.WARNING,
-          "Skipped by rule (${post.durationSec}s < ${rules.minDurationSec}s): ${post.title}",
-        )
-        continue
-      }
-      if (rules.minViews > 0 && post.viewCount < rules.minViews) {
-        liveBus.log(
-          LogLevel.WARNING,
-          "Skipped by rule (${post.viewCount} views < ${rules.minViews}): ${post.title}",
-        )
-        continue
-      }
-      accepted.add(post)
-    }
-    return accepted
-  }
+  ): List<MediaPost> =
+    ChannelRuleFilter.filterNewPosts(
+      posts = posts,
+      rules = rules,
+      downloadedIds = downloadedIds,
+      onSkipLog = { msg -> liveBus.log(LogLevel.WARNING, msg) },
+    )
 
   fun stopScanOrDownload() {
     scanJob?.cancel()
@@ -571,6 +613,10 @@ class NexoViewModel(
   // Download Center controls
   fun setDownloadFilter(filter: DownloadFilter) {
     _downloadFilter.value = filter
+  }
+
+  fun setDownloadSortOrder(order: DownloadSortOrder) {
+    _downloadSortOrder.value = order
   }
 
   fun pauseTask(id: String) {
@@ -705,6 +751,42 @@ class NexoViewModel(
     viewModelScope.launch { prefsRepo.setLanguage(language) }
   }
 
+  fun setAutoSyncFrequency(frequency: AutoSyncFrequency) {
+    viewModelScope.launch {
+      prefsRepo.setAutoSyncFrequency(frequency)
+      ChannelSyncScheduler.schedule(
+        context = appContext,
+        frequency = frequency,
+        wifiOnly = preferences.value.autoSyncWifiOnly,
+      )
+      liveBus.log(
+        LogLevel.INFO,
+        if (frequency == AutoSyncFrequency.OFF) "Background channel auto-sync disabled"
+        else "Background channel auto-sync scheduled every ${frequency.hours}h",
+      )
+    }
+  }
+
+  fun setAutoSyncWifiOnly(wifiOnly: Boolean) {
+    viewModelScope.launch {
+      prefsRepo.setAutoSyncWifiOnly(wifiOnly)
+      val freq = preferences.value.autoSyncFrequency
+      if (freq != AutoSyncFrequency.OFF) {
+        ChannelSyncScheduler.schedule(
+          context = appContext,
+          frequency = freq,
+          wifiOnly = wifiOnly,
+        )
+      }
+    }
+  }
+
+  fun syncAllChannelsNow(message: String) {
+    ChannelSyncScheduler.runNow(appContext)
+    liveBus.log(LogLevel.INFO, "Triggered immediate sync for all auto-download channels")
+    showToast(message)
+  }
+
   fun completeOnboarding() {
     viewModelScope.launch { prefsRepo.markOnboardingCompleted(true) }
   }
@@ -735,6 +817,7 @@ class NexoViewModel(
     @Suppress("UNCHECKED_CAST")
     override fun <T : ViewModel> create(modelClass: Class<T>): T {
       return NexoViewModel(
+        appContext = app.applicationContext,
         repository = app.repository,
         prefsRepo = app.preferences,
         extractorRegistry = app.extractorRegistry,
