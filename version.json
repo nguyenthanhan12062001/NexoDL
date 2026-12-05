@@ -5,12 +5,12 @@
   "activeChannel": "stable",
   "minimumSupportedVersionCode": 1,
   "stable": {
-    "versionName": "1.0.9",
-    "versionCode": 11,
-    "tag": "v1.0.9",
+    "versionName": "1.0.10",
+    "versionCode": 12,
+    "tag": "v1.0.10",
     "releaseDate": "2026-12-05",
     "status": "draft",
-    "releaseNotes": "Added unknown app install permission and automatic APK installation upon download completion."
+    "releaseNotes": "Added Rust core library and JNI bridge architecture with GitHub Actions automated .so compilation workflow."
   },
   "beta": {
     "versionName": "1.1.0-beta.1",
@@ -21,6 +21,18 @@
     "releaseNotes": "Beta channel baseline prepared for upcoming multi-platform extractor previews."
   },
   "versionHistory": [
+    {
+      "versionName": "1.0.10",
+      "versionCode": 12,
+      "channel": "stable",
+      "tag": "v1.0.10",
+      "releaseDate": "2026-12-05",
+      "status": "draft",
+      "releaseNotes": [
+        "Integrated high-performance Rust core library via JNI bridge for efficient string and regex processing",
+        "Added GitHub Actions workflow to automatically cross-compile native .so libraries for Android ABIs and sync them back to repository"
+      ]
+    },
     {
       "versionName": "1.0.9",
       "versionCode": 11,

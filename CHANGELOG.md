@@ -2,6 +2,11 @@
 
 Official production releases. Beta releases are tracked separately in `CHANGELOG-BETA.md`.
 
+## [1.0.10] (versionCode 12) - 2026-12-05
+- **Channel:** `stable` | **Tag:** `v1.0.10` | **Status:** `draft`
+- Integrated high-performance Rust core library via JNI bridge for efficient string and regex processing
+- Added GitHub Actions workflow to automatically cross-compile native `.so` libraries for Android ABIs and sync them back to repository
+
 ## [1.0.9] (versionCode 11) - 2026-12-05
 - **Channel:** `stable` | **Tag:** `v1.0.9` | **Status:** `draft`
 - Added unknown app install permission (`REQUEST_INSTALL_PACKAGES`) for seamless in-app updates
