@@ -225,7 +225,7 @@ fun NexoEmptyState(
   val colors = NexoTheme.colors
   Surface(
     modifier = modifier.fillMaxWidth(),
-    shape = RoundedCornerShape(20.dp),
+    shape = RoundedCornerShape(24.dp),
     color = colors.surface,
     border = BorderStroke(1.dp, colors.borderSubtle),
   ) {
@@ -235,20 +235,22 @@ fun NexoEmptyState(
       verticalArrangement = Arrangement.Center,
     ) {
       Surface(
-        shape = RoundedCornerShape(16.dp),
-        color = colors.primary.copy(alpha = 0.14f),
+        shape = RoundedCornerShape(18.dp),
+        color = colors.primary.copy(alpha = 0.16f),
+        border = BorderStroke(1.dp, colors.primary.copy(alpha = 0.35f)),
       ) {
         Icon(
           imageVector = icon,
           contentDescription = null,
           tint = colors.primaryGlow,
-          modifier = Modifier.padding(14.dp).size(32.dp),
+          modifier = Modifier.padding(16.dp).size(32.dp),
         )
       }
       Spacer(Modifier.height(NexoSpacing.md))
       Text(
         text = title,
-        style = MaterialTheme.typography.titleMedium,
+        style = MaterialTheme.typography.titleLarge,
+        fontWeight = FontWeight.Bold,
         color = colors.textPrimary,
         textAlign = TextAlign.Center,
       )
@@ -273,26 +275,26 @@ fun StatusPillBadge(
   Surface(
     modifier = modifier,
     shape = RoundedCornerShape(999.dp),
-    color = tint.copy(alpha = 0.18f),
-    border = BorderStroke(1.dp, tint.copy(alpha = 0.45f)),
+    color = tint.copy(alpha = 0.15f),
+    border = BorderStroke(1.dp, tint.copy(alpha = 0.4f)),
   ) {
     Row(
-      modifier = Modifier.padding(horizontal = 8.dp, vertical = 3.dp),
+      modifier = Modifier.padding(horizontal = 10.dp, vertical = 4.dp),
       verticalAlignment = Alignment.CenterVertically,
-      horizontalArrangement = Arrangement.spacedBy(4.dp),
+      horizontalArrangement = Arrangement.spacedBy(5.dp),
     ) {
       if (icon != null) {
         Icon(
           imageVector = icon,
           contentDescription = null,
           tint = tint,
-          modifier = Modifier.size(12.dp),
+          modifier = Modifier.size(13.dp),
         )
       }
       Text(
         text = text,
         style = MaterialTheme.typography.labelSmall,
-        fontWeight = FontWeight.SemiBold,
+        fontWeight = FontWeight.Bold,
         color = tint,
       )
     }
@@ -309,32 +311,33 @@ fun NexoScreenHeader(
 ) {
   val colors = NexoTheme.colors
   Row(
-    modifier = modifier.fillMaxWidth().padding(top = NexoSpacing.md, bottom = NexoSpacing.sm),
+    modifier = modifier.fillMaxWidth().padding(top = NexoSpacing.md, bottom = NexoSpacing.md),
     verticalAlignment = Alignment.CenterVertically,
     horizontalArrangement = Arrangement.SpaceBetween,
   ) {
     Row(
       modifier = Modifier.weight(1f),
       verticalAlignment = Alignment.CenterVertically,
-      horizontalArrangement = Arrangement.spacedBy(12.dp),
+      horizontalArrangement = Arrangement.spacedBy(14.dp),
     ) {
       Surface(
-        shape = RoundedCornerShape(14.dp),
-        color = colors.primary.copy(alpha = 0.14f),
-        border = BorderStroke(1.dp, colors.primary.copy(alpha = 0.3f)),
-        modifier = Modifier.size(44.dp),
+        shape = RoundedCornerShape(16.dp),
+        color = colors.primary.copy(alpha = 0.16f),
+        border = BorderStroke(1.dp, colors.primary.copy(alpha = 0.35f)),
+        modifier = Modifier.size(48.dp),
       ) {
         Icon(
           imageVector = icon,
           contentDescription = null,
           tint = colors.primaryGlow,
-          modifier = Modifier.padding(10.dp),
+          modifier = Modifier.padding(12.dp),
         )
       }
       Column(verticalArrangement = Arrangement.spacedBy(2.dp)) {
         Text(
           text = title,
           style = MaterialTheme.typography.headlineMedium,
+          fontWeight = FontWeight.Bold,
           color = colors.textPrimary,
           maxLines = 1,
           overflow = TextOverflow.Ellipsis,

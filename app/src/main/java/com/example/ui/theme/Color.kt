@@ -26,21 +26,21 @@ data class NexoColors(
 
 val NexoDarkColors =
   NexoColors(
-    background = Color(0xFF0D0D14),
-    surface = Color(0xFF151521),
-    surfaceElevated = Color(0xFF1E1D2E),
-    surfaceVariant = Color(0xFF252438),
-    borderSubtle = Color(0xFF32304B),
+    background = Color(0xFF070709),
+    surface = Color(0xFF111118),
+    surfaceElevated = Color(0xFF1A1A26),
+    surfaceVariant = Color(0xFF232333),
+    borderSubtle = Color(0xFF2C2C3D),
     primary = Color(0xFF7C5CFF),
     primaryGlow = Color(0xFF9B82FF),
     onPrimary = Color(0xFFFFFFFF),
-    textPrimary = Color(0xFFF3F4F8),
-    textSecondary = Color(0xFFB4B6C8),
-    textMuted = Color(0xFF7B7D94),
+    textPrimary = Color(0xFFF8F9FC),
+    textSecondary = Color(0xFFB8BACB),
+    textMuted = Color(0xFF7A7C92),
     infoCyan = Color(0xFF38BDF8),
-    successEmerald = Color(0xFF22C55E),
+    successEmerald = Color(0xFF34D399),
     warningAmber = Color(0xFFFBBF24),
-    errorCoral = Color(0xFFEF4444),
+    errorCoral = Color(0xFFF87171),
   )
 
 val NexoLightColors =

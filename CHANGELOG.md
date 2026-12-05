@@ -2,6 +2,17 @@
 
 Official production releases. Beta releases are tracked separately in `CHANGELOG-BETA.md`.
 
+## [1.0.8] (versionCode 10) - 2026-12-05
+- **Channel:** `stable` | **Tag:** `v1.0.8` | **Status:** `draft`
+- Optimized vertical swipe distance threshold (`snapPositionalThreshold = 0.15f`) in video player for effortless gesture navigation
+- Comprehensive component layout re-architecture across all workspace tabs for peak visual balance and ergonomics
+
+## [1.0.7] (versionCode 9) - 2026-12-05
+- **Channel:** `stable` | **Tag:** `v1.0.7` | **Status:** `draft`
+- Complete UI redesign to **Luxury Obsidian Dark** aesthetic with glassmorphic cards, refined border glow, and rich typography hierarchy
+- Polished screen headers, empty states, and status badges across Scanner, Downloads, Library, Channels, and Settings
+- Enhanced micro-interactions and visual depth across all 4 workspace tabs
+
 ## [1.0.6] (versionCode 8) - 2026-12-05
 - **Channel:** `stable` | **Tag:** `v1.0.6` | **Status:** `draft`
 - Added custom download save folder selection and reset using Android Storage Access Framework (zero-permission `OpenDocumentTree`)

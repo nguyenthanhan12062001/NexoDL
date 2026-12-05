@@ -223,6 +223,10 @@ fun VideoPlayerScreen(
     VerticalPager(
       state = pagerState,
       key = { idx -> entries[idx].key },
+      flingBehavior = androidx.compose.foundation.pager.PagerDefaults.flingBehavior(
+        state = pagerState,
+        snapPositionalThreshold = 0.15f,
+      ),
       modifier = Modifier.fillMaxSize(),
     ) { page ->
       val entry = entries[page]
