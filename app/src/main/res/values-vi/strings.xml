@@ -93,6 +93,10 @@
     <string name="lib_group_album">Album</string>
     <string name="lib_move_album">Chuyển sang Album</string>
     <string name="lib_album_hint">Nhập tên album (VD: MauEdit)</string>
+    <string name="lib_select_all">Chọn tất cả</string>
+    <string name="lib_deselect_all">Bỏ chọn tất cả</string>
+    <string name="lib_items_count">%1$d mục</string>
+    <string name="lib_selected_count">Đã chọn %1$d / %2$d</string>
     <string name="lib_empty_title">Chưa có media nào</string>
     <string name="lib_empty_desc">Video, ảnh slide và nhạc MP3 đã tải sẽ xuất hiện tại đây để xem offline và phân loại album.</string>
     <string name="player_speed">Tốc độ</string>
@@ -150,6 +154,12 @@
     <string name="settings_lang_en">English</string>
     <string name="settings_lang_vi">Tiếng Việt</string>
     <string name="settings_lang_id">Bahasa Indonesia</string>
+    <string name="settings_skip_duplicates">Tự động bỏ qua video đã tải</string>
+    <string name="settings_theme_mode">Chế độ giao diện</string>
+    <string name="theme_system">Hệ thống</string>
+    <string name="theme_light">Sáng</string>
+    <string name="theme_dark">Tối</string>
+    <string name="lib_export_list">Xuất danh sách</string>
     <string name="settings_auto_sync">Tự kiểm tra kênh nền</string>
     <string name="settings_sync_off">Tắt</string>
     <string name="settings_sync_6h">Mỗi 6 giờ</string>

@@ -46,6 +46,7 @@ import androidx.compose.ui.unit.dp
 import com.example.R
 import com.example.data.local.AppLanguage
 import com.example.data.local.AppPreferences
+import com.example.data.local.AppThemeMode
 import com.example.data.local.AudioMode
 import com.example.data.local.AutoSyncFrequency
 import com.example.data.local.FolderOrganizationMode
@@ -206,6 +207,8 @@ fun AdvancedSettingsSheet(
   onLanguageChange: (AppLanguage) -> Unit,
   onAutoSyncFrequencyChange: (AutoSyncFrequency) -> Unit = {},
   onAutoSyncWifiOnlyChange: (Boolean) -> Unit = {},
+  onThemeModeChange: (AppThemeMode) -> Unit = {},
+  onSkipDuplicatesChange: (Boolean) -> Unit = {},
 ) {
   val colors = NexoTheme.colors
   var concurrent by remember(prefs.concurrentDownloads) { mutableIntStateOf(prefs.concurrentDownloads) }
@@ -343,7 +346,13 @@ fun AdvancedSettingsSheet(
             selected = prefs.language == lang,
             onClick = { onLanguageChange(lang) },
             label = { Text(stringResource(labelRes), style = MaterialTheme.typography.labelSmall) },
-            colors = FilterChipDefaults.filterChipColors(selectedContainerColor = colors.primary),
+            colors =
+              FilterChipDefaults.filterChipColors(
+                selectedContainerColor = colors.primary,
+                selectedLabelColor = colors.onPrimary,
+                containerColor = colors.surface,
+                labelColor = colors.textPrimary,
+              ),
             modifier = Modifier.testTag("lang_chip_${lang.code}"),
           )
         }
@@ -365,7 +374,13 @@ fun AdvancedSettingsSheet(
             selected = prefs.autoSyncFrequency == freq,
             onClick = { onAutoSyncFrequencyChange(freq) },
             label = { Text(stringResource(labelRes), style = MaterialTheme.typography.labelSmall) },
-            colors = FilterChipDefaults.filterChipColors(selectedContainerColor = colors.primary),
+            colors =
+              FilterChipDefaults.filterChipColors(
+                selectedContainerColor = colors.primary,
+                selectedLabelColor = colors.onPrimary,
+                containerColor = colors.surface,
+                labelColor = colors.textSecondary,
+              ),
             modifier = Modifier.testTag("autosync_chip_${freq.hours}"),
           )
         }
@@ -381,6 +396,46 @@ fun AdvancedSettingsSheet(
           checked = prefs.autoSyncWifiOnly,
           onCheckedChange = onAutoSyncWifiOnlyChange,
           modifier = Modifier.testTag("autosync_wifi_switch"),
+        )
+      }
+
+      HorizontalDivider(color = colors.borderSubtle)
+      Text(stringResource(R.string.settings_theme_mode), style = MaterialTheme.typography.labelLarge, color = colors.textSecondary)
+      FlowRow(
+        horizontalArrangement = Arrangement.spacedBy(8.dp),
+        verticalArrangement = Arrangement.spacedBy(6.dp),
+      ) {
+        listOf(
+          AppThemeMode.SYSTEM to R.string.theme_system,
+          AppThemeMode.LIGHT to R.string.theme_light,
+          AppThemeMode.DARK to R.string.theme_dark,
+        ).forEach { (mode, labelRes) ->
+          FilterChip(
+            selected = prefs.themeMode == mode,
+            onClick = { onThemeModeChange(mode) },
+            label = { Text(stringResource(labelRes), style = MaterialTheme.typography.labelSmall) },
+            colors =
+              FilterChipDefaults.filterChipColors(
+                selectedContainerColor = colors.primary,
+                selectedLabelColor = colors.onPrimary,
+                containerColor = colors.surface,
+                labelColor = colors.textPrimary,
+              ),
+            modifier = Modifier.testTag("theme_chip_${mode.code}"),
+          )
+        }
+      }
+
+      Row(
+        modifier = Modifier.fillMaxWidth(),
+        verticalAlignment = Alignment.CenterVertically,
+        horizontalArrangement = Arrangement.SpaceBetween,
+      ) {
+        Text(stringResource(R.string.settings_skip_duplicates), style = MaterialTheme.typography.bodyLarge, color = colors.textPrimary)
+        Switch(
+          checked = prefs.skipDuplicates,
+          onCheckedChange = onSkipDuplicatesChange,
+          modifier = Modifier.testTag("skip_duplicates_switch"),
         )
       }
     }

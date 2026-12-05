@@ -4,6 +4,7 @@ import android.content.Context
 import androidx.room.Room
 import androidx.test.core.app.ApplicationProvider
 import com.example.data.local.AppLanguage
+import com.example.data.local.AppThemeMode
 import com.example.data.local.AudioMode
 import com.example.data.local.AutoSyncFrequency
 import com.example.data.local.DownloadStatus
@@ -85,6 +86,9 @@ class ExampleRobolectricTest {
     assertEquals("Trung tâm tải xuống", viContext.getString(R.string.dl_title))
     assertEquals("Ẩn thanh điều khiển", viContext.getString(R.string.player_clean_mode))
     assertEquals("Tự kiểm tra kênh nền", viContext.getString(R.string.settings_auto_sync))
+    assertEquals("Chọn tất cả", viContext.getString(R.string.lib_select_all))
+    assertEquals("Chế độ giao diện", viContext.getString(R.string.settings_theme_mode))
+    assertEquals("Tự động bỏ qua video đã tải", viContext.getString(R.string.settings_skip_duplicates))
 
     val idContext = LocaleHelper.wrapContext(context, AppLanguage.INDONESIAN)
     assertEquals("Pindai", idContext.getString(R.string.nav_scan))
@@ -94,10 +98,16 @@ class ExampleRobolectricTest {
     assertEquals("Pengaturan Lanjutan", idContext.getString(R.string.settings_title))
     assertEquals("Sembunyikan kontrol", idContext.getString(R.string.player_clean_mode))
     assertEquals("Sinkronisasi Saluran Latar", idContext.getString(R.string.settings_auto_sync))
+    assertEquals("Pilih Semua", idContext.getString(R.string.lib_select_all))
+    assertEquals("Mode Tema", idContext.getString(R.string.settings_theme_mode))
+    assertEquals("Lewati unduhan duplikat otomatis", idContext.getString(R.string.settings_skip_duplicates))
 
     val enContext = LocaleHelper.wrapContext(context, AppLanguage.ENGLISH)
     assertEquals("Scan", enContext.getString(R.string.nav_scan))
     assertEquals("Hide controls", enContext.getString(R.string.player_clean_mode))
+    assertEquals("Select All", enContext.getString(R.string.lib_select_all))
+    assertEquals("Theme Mode", enContext.getString(R.string.settings_theme_mode))
+    assertEquals("Skip duplicate downloads automatically", enContext.getString(R.string.settings_skip_duplicates))
   }
 
   @Test
@@ -463,11 +473,15 @@ class ExampleRobolectricTest {
     prefsRepo.setAutoSyncFrequency(AutoSyncFrequency.EVERY_6_HOURS)
     prefsRepo.setAutoSyncWifiOnly(false)
     prefsRepo.setLastBackgroundSyncAt(123456789L)
+    prefsRepo.setThemeMode(AppThemeMode.LIGHT)
+    prefsRepo.setSkipDuplicates(false)
 
     val prefs = prefsRepo.preferences.first()
     assertEquals(AutoSyncFrequency.EVERY_6_HOURS, prefs.autoSyncFrequency)
     assertFalse(prefs.autoSyncWifiOnly)
     assertEquals(123456789L, prefs.lastBackgroundSyncAt)
+    assertEquals(AppThemeMode.LIGHT, prefs.themeMode)
+    assertFalse(prefs.skipDuplicates)
 
     val rules =
       SavedChannelEntity(

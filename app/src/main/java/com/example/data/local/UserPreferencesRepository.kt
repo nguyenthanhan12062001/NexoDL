@@ -26,6 +26,17 @@ enum class AppLanguage(val code: String) {
   }
 }
 
+enum class AppThemeMode(val code: String) {
+  SYSTEM("system"),
+  LIGHT("light"),
+  DARK("dark");
+
+  companion object {
+    fun fromCode(code: String?): AppThemeMode =
+      entries.firstOrNull { it.code == code } ?: SYSTEM
+  }
+}
+
 enum class AutoSyncFrequency(val hours: Int) {
   OFF(0),
   EVERY_6_HOURS(6),
@@ -51,6 +62,8 @@ data class AppPreferences(
   val autoSyncFrequency: AutoSyncFrequency = AutoSyncFrequency.OFF,
   val autoSyncWifiOnly: Boolean = true,
   val lastBackgroundSyncAt: Long = 0L,
+  val themeMode: AppThemeMode = AppThemeMode.SYSTEM,
+  val skipDuplicates: Boolean = true,
 )
 
 class UserPreferencesRepository(private val context: Context) {
@@ -67,6 +80,8 @@ class UserPreferencesRepository(private val context: Context) {
     val AUTO_SYNC_HOURS = intPreferencesKey("auto_sync_hours")
     val AUTO_SYNC_WIFI_ONLY = booleanPreferencesKey("auto_sync_wifi_only")
     val LAST_BG_SYNC_AT = longPreferencesKey("last_bg_sync_at")
+    val THEME_MODE = stringPreferencesKey("theme_mode")
+    val SKIP_DUPLICATES = booleanPreferencesKey("skip_duplicates")
   }
 
   val preferences: Flow<AppPreferences> =
@@ -91,8 +106,18 @@ class UserPreferencesRepository(private val context: Context) {
         autoSyncFrequency = AutoSyncFrequency.fromHours(prefs[Keys.AUTO_SYNC_HOURS] ?: 0),
         autoSyncWifiOnly = prefs[Keys.AUTO_SYNC_WIFI_ONLY] ?: true,
         lastBackgroundSyncAt = prefs[Keys.LAST_BG_SYNC_AT] ?: 0L,
+        themeMode = AppThemeMode.fromCode(prefs[Keys.THEME_MODE]),
+        skipDuplicates = prefs[Keys.SKIP_DUPLICATES] ?: true,
       )
     }
+
+  suspend fun setThemeMode(mode: AppThemeMode) {
+    context.nexoDataStore.edit { it[Keys.THEME_MODE] = mode.code }
+  }
+
+  suspend fun setSkipDuplicates(skip: Boolean) {
+    context.nexoDataStore.edit { it[Keys.SKIP_DUPLICATES] = skip }
+  }
 
   suspend fun setViewLayoutMode(mode: ViewLayoutMode) {
     context.nexoDataStore.edit { it[Keys.VIEW_MODE] = mode.name }

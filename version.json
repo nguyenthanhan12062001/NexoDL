@@ -5,12 +5,12 @@
   "activeChannel": "stable",
   "minimumSupportedVersionCode": 1,
   "stable": {
-    "versionName": "1.0.1",
-    "versionCode": 3,
-    "tag": "v1.0.1",
+    "versionName": "1.0.2",
+    "versionCode": 4,
+    "tag": "v1.0.2",
     "releaseDate": "2026-12-05",
     "status": "draft",
-    "releaseNotes": "NexoDL update featuring download task sorting options (Default, Title A-Z, Largest Size, Highest Progress, Fastest Speed) and enhanced queue management."
+    "releaseNotes": "NexoDL update featuring smart duplicate download skip toggle, theme mode override (System/Light/Dark), and media list export from library."
   },
   "beta": {
     "versionName": "1.1.0-beta.1",
@@ -21,6 +21,19 @@
     "releaseNotes": "Beta channel baseline prepared for upcoming multi-platform extractor previews."
   },
   "versionHistory": [
+    {
+      "versionName": "1.0.2",
+      "versionCode": 4,
+      "channel": "stable",
+      "tag": "v1.0.2",
+      "releaseDate": "2026-12-05",
+      "status": "draft",
+      "releaseNotes": [
+        "Smart duplicate download prevention and auto-skip toggle",
+        "Theme mode override (System / Light / Dark)",
+        "Export media list from library via share sheet"
+      ]
+    },
     {
       "versionName": "1.0.1",
       "versionCode": 3,

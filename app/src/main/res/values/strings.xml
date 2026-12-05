@@ -93,6 +93,10 @@
     <string name="lib_group_album">Albums</string>
     <string name="lib_move_album">Move to Album</string>
     <string name="lib_album_hint">Enter album name (e.g. EditRefs)</string>
+    <string name="lib_select_all">Select All</string>
+    <string name="lib_deselect_all">Deselect All</string>
+    <string name="lib_items_count">%1$d items</string>
+    <string name="lib_selected_count">%1$d / %2$d selected</string>
     <string name="lib_empty_title">No Saved Media Yet</string>
     <string name="lib_empty_desc">Downloaded videos, photo slides, and MP3 tracks appear here with offline playback &amp; album organization.</string>
     <string name="player_speed">Speed</string>
@@ -150,6 +154,12 @@
     <string name="settings_lang_en">English</string>
     <string name="settings_lang_vi">Tiếng Việt</string>
     <string name="settings_lang_id">Bahasa Indonesia</string>
+    <string name="settings_skip_duplicates">Skip duplicate downloads automatically</string>
+    <string name="settings_theme_mode">Theme Mode</string>
+    <string name="theme_system">System</string>
+    <string name="theme_light">Light</string>
+    <string name="theme_dark">Dark</string>
+    <string name="lib_export_list">Export List</string>
     <string name="settings_auto_sync">Background Channel Sync</string>
     <string name="settings_sync_off">Off</string>
     <string name="settings_sync_6h">Every 6h</string>

@@ -7,6 +7,7 @@ import androidx.lifecycle.viewModelScope
 import com.example.NexoDlApp
 import com.example.data.local.AppLanguage
 import com.example.data.local.AppPreferences
+import com.example.data.local.AppThemeMode
 import com.example.data.local.AudioMode
 import com.example.data.local.AutoSyncFrequency
 import com.example.data.local.DownloadStatus
@@ -582,7 +583,25 @@ class NexoViewModel(
         channelRule?.audioMode
           ?: if (prefs.saveAudioMp3) AudioMode.VIDEO_PLUS_MP3 else AudioMode.KEEP_ORIGINAL
 
-      val count = repository.enqueuePosts(selected, preferHd, audioMode)
+      val candidatePosts = if (prefs.skipDuplicates) {
+        val downloaded = downloadedTikTokIds.value
+        val existingTasks = downloadTasks.value.map { it.externalId }.toSet()
+        selected.filterNot { downloaded.contains(it.externalId) || existingTasks.contains(it.externalId) }
+      } else {
+        selected
+      }
+
+      if (candidatePosts.isEmpty()) {
+        liveBus.log(LogLevel.WARNING, "All selected videos were skipped (already downloaded or queued)")
+        _scannerState.update { it.copy(selectedIds = emptySet()) }
+        _activeTab.value = MainTab.DOWNLOADS
+        return@launch
+      }
+
+      val count = repository.enqueuePosts(candidatePosts, preferHd, audioMode)
+      if (prefs.skipDuplicates && candidatePosts.size < selected.size) {
+        liveBus.log(LogLevel.INFO, "Skipped ${selected.size - candidatePosts.size} duplicate/already downloaded video(s)")
+      }
       downloadEngine.kickScheduler()
       liveBus.log(LogLevel.INFO, "Queued $count media items for batch download")
       _scannerState.update { it.copy(selectedIds = emptySet()) }
@@ -749,6 +768,14 @@ class NexoViewModel(
 
   fun setLanguage(language: AppLanguage) {
     viewModelScope.launch { prefsRepo.setLanguage(language) }
+  }
+
+  fun setThemeMode(mode: AppThemeMode) {
+    viewModelScope.launch { prefsRepo.setThemeMode(mode) }
+  }
+
+  fun setSkipDuplicates(skip: Boolean) {
+    viewModelScope.launch { prefsRepo.setSkipDuplicates(skip) }
   }
 
   fun setAutoSyncFrequency(frequency: AutoSyncFrequency) {

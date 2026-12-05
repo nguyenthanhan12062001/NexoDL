@@ -204,6 +204,17 @@ fun shareMediaUri(context: Context, uriString: String, title: String, mimeType: 
   }
 }
 
+fun shareTextContent(context: Context, text: String, title: String) {
+  runCatching {
+    val intent =
+      Intent(Intent.ACTION_SEND).apply {
+        type = "text/plain"
+        putExtra(Intent.EXTRA_TEXT, text)
+      }
+    context.startActivity(Intent.createChooser(intent, title))
+  }
+}
+
 @Composable
 fun NexoEmptyState(
   icon: ImageVector,

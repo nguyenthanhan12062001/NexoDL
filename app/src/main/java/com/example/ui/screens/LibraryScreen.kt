@@ -29,13 +29,16 @@ import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.rounded.Check
+import androidx.compose.material.icons.rounded.CheckCircle
 import androidx.compose.material.icons.rounded.Close
 import androidx.compose.material.icons.rounded.Delete
+import androidx.compose.material.icons.rounded.Deselect
 import androidx.compose.material.icons.automirrored.rounded.DriveFileMove
 import androidx.compose.material.icons.rounded.Folder
 import androidx.compose.material.icons.rounded.Image
 import androidx.compose.material.icons.rounded.PlayArrow
 import androidx.compose.material.icons.rounded.Search
+import androidx.compose.material.icons.rounded.SelectAll
 import androidx.compose.material.icons.rounded.Share
 import androidx.compose.material.icons.rounded.Storage
 import androidx.compose.material.icons.rounded.VideoLibrary
@@ -77,6 +80,7 @@ import com.example.ui.components.NexoScreenHeader
 import com.example.ui.components.formatDurationSec
 import com.example.ui.components.formatFileBytes
 import com.example.ui.components.shareMediaUri
+import com.example.ui.components.shareTextContent
 import com.example.ui.theme.NexoSpacing
 import com.example.ui.theme.NexoTheme
 
@@ -158,16 +162,35 @@ fun LibraryScreen(
         subtitle = stringResource(R.string.lib_subtitle),
         icon = Icons.Rounded.VideoLibrary,
         trailingContent = {
-          OutlinedButton(
-            onClick = onOpenStorageManager,
-            shape = RoundedCornerShape(12.dp),
-            border = BorderStroke(1.dp, colors.borderSubtle),
-            contentPadding = PaddingValues(horizontal = 12.dp, vertical = 6.dp),
-            modifier = Modifier.testTag("open_storage_manager_btn"),
-          ) {
-            Icon(Icons.Rounded.Storage, contentDescription = null, modifier = Modifier.size(16.dp), tint = colors.infoCyan)
-            Spacer(Modifier.width(6.dp))
-            Text(stringResource(R.string.lib_storage_btn), style = MaterialTheme.typography.labelSmall)
+          Row(horizontalArrangement = Arrangement.spacedBy(6.dp), verticalAlignment = Alignment.CenterVertically) {
+            OutlinedButton(
+              onClick = {
+                val exportText = filteredItems.joinToString("\n\n") { item ->
+                  "Title: ${item.title}\nChannel: @${item.channelHandle}\nType: ${item.mediaType}\nDuration: ${item.durationSec}s\nSize: ${item.fileSizeBytes} bytes\nURI: ${item.localUri}"
+                }
+                shareTextContent(context, exportText.ifBlank { "No media items in library." }, "NexoDL Media List")
+              },
+              shape = RoundedCornerShape(12.dp),
+              border = BorderStroke(1.dp, colors.borderSubtle),
+              contentPadding = PaddingValues(horizontal = 10.dp, vertical = 6.dp),
+              modifier = Modifier.testTag("export_media_list_btn"),
+            ) {
+              Icon(Icons.Rounded.Share, contentDescription = null, modifier = Modifier.size(14.dp), tint = colors.primaryGlow)
+              Spacer(Modifier.width(4.dp))
+              Text(stringResource(R.string.lib_export_list), style = MaterialTheme.typography.labelSmall)
+            }
+
+            OutlinedButton(
+              onClick = onOpenStorageManager,
+              shape = RoundedCornerShape(12.dp),
+              border = BorderStroke(1.dp, colors.borderSubtle),
+              contentPadding = PaddingValues(horizontal = 12.dp, vertical = 6.dp),
+              modifier = Modifier.testTag("open_storage_manager_btn"),
+            ) {
+              Icon(Icons.Rounded.Storage, contentDescription = null, modifier = Modifier.size(16.dp), tint = colors.infoCyan)
+              Spacer(Modifier.width(6.dp))
+              Text(stringResource(R.string.lib_storage_btn), style = MaterialTheme.typography.labelSmall)
+            }
           }
         },
       )
@@ -289,6 +312,53 @@ fun LibraryScreen(
           }
         }
 
+        val allFilteredIds = remember(filteredItems) { filteredItems.map { it.id }.toSet() }
+        val allSelected = allFilteredIds.isNotEmpty() && selectedIds.containsAll(allFilteredIds)
+
+        Row(
+          modifier = Modifier.fillMaxWidth().padding(vertical = 4.dp),
+          verticalAlignment = Alignment.CenterVertically,
+          horizontalArrangement = Arrangement.SpaceBetween,
+        ) {
+          Text(
+            text = if (selectedIds.isNotEmpty()) {
+              stringResource(R.string.lib_selected_count, selectedIds.size, filteredItems.size)
+            } else {
+              stringResource(R.string.lib_items_count, filteredItems.size)
+            },
+            style = MaterialTheme.typography.labelMedium,
+            color = if (selectedIds.isNotEmpty()) colors.primaryGlow else colors.textSecondary,
+          )
+
+          FilterChip(
+            selected = allSelected,
+            onClick = {
+              selectedIds = if (allSelected) emptySet() else allFilteredIds
+            },
+            label = {
+              Text(
+                stringResource(if (allSelected) R.string.lib_deselect_all else R.string.lib_select_all),
+                style = MaterialTheme.typography.labelSmall,
+              )
+            },
+            leadingIcon = {
+              Icon(
+                imageVector = if (allSelected) Icons.Rounded.CheckCircle else Icons.Rounded.SelectAll,
+                contentDescription = null,
+                modifier = Modifier.size(16.dp),
+                tint = if (allSelected) colors.primaryGlow else colors.textSecondary,
+              )
+            },
+            colors = FilterChipDefaults.filterChipColors(
+              selectedContainerColor = colors.surfaceElevated,
+              selectedLabelColor = colors.primaryGlow,
+              containerColor = colors.surface,
+              labelColor = colors.textPrimary,
+            ),
+            modifier = Modifier.testTag("lib_select_all_btn"),
+          )
+        }
+
         LazyVerticalGrid(
           columns = GridCells.Fixed(2),
           modifier = Modifier.weight(1f),
@@ -403,6 +473,20 @@ fun LibraryScreen(
           verticalAlignment = Alignment.CenterVertically,
         ) {
           Text("${selectedEntities.size}", style = MaterialTheme.typography.titleMedium, color = colors.primaryGlow)
+          IconButton(
+            onClick = {
+              val allFilteredIds = filteredItems.map { it.id }.toSet()
+              selectedIds = if (selectedIds.size == allFilteredIds.size) emptySet() else allFilteredIds
+            },
+            modifier = Modifier.testTag("lib_bar_select_all_btn"),
+          ) {
+            val allSelectedInBar = filteredItems.isNotEmpty() && selectedIds.size == filteredItems.size
+            Icon(
+              imageVector = if (allSelectedInBar) Icons.Rounded.Deselect else Icons.Rounded.SelectAll,
+              contentDescription = stringResource(if (allSelectedInBar) R.string.lib_deselect_all else R.string.lib_select_all),
+              tint = colors.primaryGlow,
+            )
+          }
           IconButton(onClick = { showAlbumDialog = true }) {
             Icon(Icons.AutoMirrored.Rounded.DriveFileMove, contentDescription = stringResource(R.string.lib_move_album), tint = colors.infoCyan)
           }

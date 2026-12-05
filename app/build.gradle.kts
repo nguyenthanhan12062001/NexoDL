@@ -9,9 +9,10 @@ plugins {
   alias(libs.plugins.google.services)
 }
 
+val versionJsonFile = rootProject.layout.projectDirectory.file("version.json")
 @Suppress("UNCHECKED_CAST")
 val versionManifest =
-  JsonSlurper().parse(rootProject.file("version.json")) as Map<String, Any>
+  JsonSlurper().parseText(providers.fileContents(versionJsonFile).asText.get()) as Map<String, Any>
 val requestedChannel =
   (project.findProperty("versionChannel")?.toString()
     ?: versionManifest["activeChannel"]?.toString()

@@ -42,6 +42,7 @@ import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
+import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.geometry.Rect
@@ -91,9 +92,8 @@ class MainActivity : ComponentActivity() {
 
     setContent {
       val prefs by viewModel.preferences.collectAsStateWithLifecycle()
-      val baseContext = LocalContext.current
-      val localizedContext = remember(baseContext, prefs.language) {
-        LocaleHelper.wrapContext(baseContext, prefs.language)
+      val localizedContext = remember(prefs.language) {
+        LocaleHelper.wrapContext(this@MainActivity, prefs.language)
       }
 
       CompositionLocalProvider(
@@ -102,7 +102,7 @@ class MainActivity : ComponentActivity() {
         androidx.activity.compose.LocalActivityResultRegistryOwner provides this@MainActivity,
         androidx.activity.compose.LocalOnBackPressedDispatcherOwner provides this@MainActivity,
       ) {
-        NexoDLTheme {
+        NexoDLTheme(themeMode = prefs.themeMode) {
           NexoRootContent(viewModel = viewModel)
         }
       }
@@ -172,10 +172,10 @@ private fun NexoRootContent(viewModel: NexoViewModel) {
     onDispose { lifecycleOwner.lifecycle.removeObserver(observer) }
   }
 
-  var showLogSheet by remember { mutableStateOf(false) }
-  var showSettingsSheet by remember { mutableStateOf(false) }
+  var showLogSheet by rememberSaveable { mutableStateOf(false) }
+  var showSettingsSheet by rememberSaveable { mutableStateOf(false) }
   var editingChannelRules by remember { mutableStateOf<SavedChannelEntity?>(null) }
-  var showStorageManager by remember { mutableStateOf(false) }
+  var showStorageManager by rememberSaveable { mutableStateOf(false) }
   var playerPlaylist by remember { mutableStateOf<Pair<List<DownloadedMediaEntity>, Int>?>(null) }
 
   var searchBounds by remember { mutableStateOf<Rect?>(null) }
@@ -427,6 +427,8 @@ private fun NexoRootContent(viewModel: NexoViewModel) {
         onLanguageChange = viewModel::setLanguage,
         onAutoSyncFrequencyChange = viewModel::setAutoSyncFrequency,
         onAutoSyncWifiOnlyChange = viewModel::setAutoSyncWifiOnly,
+        onThemeModeChange = viewModel::setThemeMode,
+        onSkipDuplicatesChange = viewModel::setSkipDuplicates,
       )
     }
 
