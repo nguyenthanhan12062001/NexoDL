@@ -68,6 +68,8 @@ data class AppPreferences(
   val lastUpdateCheckAt: Long = 0L,
   val skippedUpdateVersion: String = "",
   val lastNotifiedUpdateVersion: String = "",
+  val customDownloadTreeUri: String = "",
+  val customDownloadFolderLabel: String = "",
 )
 
 class UserPreferencesRepository(private val context: Context) {
@@ -90,6 +92,8 @@ class UserPreferencesRepository(private val context: Context) {
     val LAST_UPDATE_CHECK_AT = longPreferencesKey("last_update_check_at")
     val SKIPPED_UPDATE_VERSION = stringPreferencesKey("skipped_update_version")
     val LAST_NOTIFIED_UPDATE_VERSION = stringPreferencesKey("last_notified_update_version")
+    val CUSTOM_DOWNLOAD_TREE_URI = stringPreferencesKey("custom_download_tree_uri")
+    val CUSTOM_DOWNLOAD_FOLDER_LABEL = stringPreferencesKey("custom_download_folder_label")
   }
 
   val preferences: Flow<AppPreferences> =
@@ -120,8 +124,24 @@ class UserPreferencesRepository(private val context: Context) {
         lastUpdateCheckAt = prefs[Keys.LAST_UPDATE_CHECK_AT] ?: 0L,
         skippedUpdateVersion = prefs[Keys.SKIPPED_UPDATE_VERSION] ?: "",
         lastNotifiedUpdateVersion = prefs[Keys.LAST_NOTIFIED_UPDATE_VERSION] ?: "",
+        customDownloadTreeUri = prefs[Keys.CUSTOM_DOWNLOAD_TREE_URI] ?: "",
+        customDownloadFolderLabel = prefs[Keys.CUSTOM_DOWNLOAD_FOLDER_LABEL] ?: "",
       )
     }
+
+  suspend fun setCustomDownloadFolder(treeUri: String, folderLabel: String) {
+    context.nexoDataStore.edit {
+      it[Keys.CUSTOM_DOWNLOAD_TREE_URI] = treeUri
+      it[Keys.CUSTOM_DOWNLOAD_FOLDER_LABEL] = folderLabel
+    }
+  }
+
+  suspend fun clearCustomDownloadFolder() {
+    context.nexoDataStore.edit {
+      it[Keys.CUSTOM_DOWNLOAD_TREE_URI] = ""
+      it[Keys.CUSTOM_DOWNLOAD_FOLDER_LABEL] = ""
+    }
+  }
 
   suspend fun setThemeMode(mode: AppThemeMode) {
     context.nexoDataStore.edit { it[Keys.THEME_MODE] = mode.code }

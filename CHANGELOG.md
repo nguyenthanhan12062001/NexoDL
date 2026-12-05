@@ -2,6 +2,14 @@
 
 Official production releases. Beta releases are tracked separately in `CHANGELOG-BETA.md`.
 
+## [1.0.6] (versionCode 8) - 2026-12-05
+- **Channel:** `stable` | **Tag:** `v1.0.6` | **Status:** `draft`
+- Added custom download save folder selection and reset using Android Storage Access Framework (zero-permission `OpenDocumentTree`)
+- Added Scanner clear input button, keyboard `Search` action, quick clear-selection chip, and subtle haptic feedback
+- Improved Downloads screen density with scrollable summary/filter headers, density-aware drag reorder threshold, and delete action on paused/queued tasks
+- Added Video Player auto-hide controls, double-tap `-10s`/`+10s` seek indicator, press-and-hold `2x` playback speed, and instant playlist cleanup on delete
+- Moved About & Updates into a dedicated top-bar modal sheet on Channels and organized Settings into clean grouped section cards
+
 ## [1.0.5] (versionCode 7) - 2026-12-05
 - **Channel:** `stable` | **Tag:** `v1.0.5` | **Status:** `draft`
 - Added GitHub Web/Atom and expanded_assets fallback when REST API hits rate limits (HTTP 403/429)

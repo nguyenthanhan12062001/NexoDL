@@ -54,13 +54,20 @@ class MainActivityLaunchTest {
 
     composeRule.onNodeWithTag("nav_tab_channels").performClick()
     composeRule.waitForIdle()
-    composeRule.onNodeWithTag("channels_lazy_list").performScrollToNode(hasTestTag("about_nexodl_card"))
+    composeRule.onNodeWithTag("channels_about_btn").performClick()
+    composeRule.waitForIdle()
     composeRule.onNodeWithTag("about_nexodl_card").assertExists()
 
-    // Open Advanced Settings sheet & test language selection (Vietnamese & Indonesian)
+    composeRule.onNodeWithTag("about_sheet_close_btn").performClick()
+    composeRule.waitUntil(timeoutMillis = 3000L) {
+      composeRule.onAllNodesWithTag("about_nexodl_card").fetchSemanticsNodes().isEmpty()
+    }
+
+    // Open Advanced Settings sheet & test folder picker button and language selection (Vietnamese & Indonesian)
     composeRule.onNodeWithTag("channels_settings_btn").performClick()
     composeRule.waitForIdle()
     composeRule.onNodeWithTag("advanced_settings_sheet").assertExists()
+    composeRule.onNodeWithTag("settings_pick_folder_btn").performScrollTo().assertExists()
     composeRule.onNodeWithTag("lang_chip_vi").performScrollTo().performClick()
     composeRule.waitForIdle()
     composeRule.onNodeWithTag("lang_chip_id").performScrollTo().performClick()

@@ -3,10 +3,12 @@ package com.example.download
 import android.content.ContentUris
 import android.content.ContentValues
 import android.content.Context
+import android.content.Intent
 import android.net.Uri
 import android.os.Build
 import android.os.Environment
 import android.os.StatFs
+import android.provider.DocumentsContract
 import android.provider.MediaStore
 import com.example.data.local.DownloadedMediaEntity
 import com.example.data.local.FolderOrganizationMode
@@ -148,6 +150,33 @@ class MediaStorageHelper(private val context: Context) {
     return total
   }
 
+  fun extractTreeFolderLabel(treeUri: Uri): String {
+    val docId =
+      runCatching { DocumentsContract.getTreeDocumentId(treeUri) }.getOrNull().orEmpty()
+    if (docId.isNotBlank()) {
+      val volume = docId.substringBefore(':', "")
+      val path = docId.substringAfter(':', "").trim('/')
+      return when {
+        path.isNotBlank() && volume.equals("primary", ignoreCase = true) -> path
+        path.isNotBlank() -> "$volume/$path"
+        volume.equals("primary", ignoreCase = true) -> "Internal Storage"
+        volume.isNotBlank() -> volume
+        else -> "Custom Folder"
+      }
+    }
+    return treeUri.lastPathSegment?.substringAfter(':')?.ifBlank { null } ?: "Custom Folder"
+  }
+
+  fun hasPersistableTreePermission(treeUriString: String): Boolean {
+    if (treeUriString.isBlank()) return false
+    val target = runCatching { Uri.parse(treeUriString) }.getOrNull() ?: return false
+    return runCatching {
+      context.contentResolver.persistedUriPermissions.any { perm ->
+        perm.uri == target && perm.isWritePermission
+      }
+    }.getOrDefault(false)
+  }
+
   fun commitPartialFileToMediaStore(
     partFile: File,
     fileName: String,
@@ -155,6 +184,8 @@ class MediaStorageHelper(private val context: Context) {
     mediaType: MediaType,
     channelHandle: String,
     orgMode: FolderOrganizationMode,
+    customTreeUri: String = "",
+    customFolderLabel: String = "",
   ): SavedFileResult {
     val saved =
       FileInputStream(partFile).use { input ->
@@ -166,6 +197,8 @@ class MediaStorageHelper(private val context: Context) {
           channelHandle = channelHandle,
           orgMode = orgMode,
           onBytesProgress = {},
+          customTreeUri = customTreeUri,
+          customFolderLabel = customFolderLabel,
         )
       }
     runCatching { partFile.delete() }
@@ -180,9 +213,32 @@ class MediaStorageHelper(private val context: Context) {
     channelHandle: String,
     orgMode: FolderOrganizationMode,
     onBytesProgress: (Long) -> Unit,
+    customTreeUri: String = "",
+    customFolderLabel: String = "",
   ): SavedFileResult {
     val ym = currentYearMonth()
     val (subFolder, albumName) = buildSubFolder(channelHandle, mediaType, orgMode, ym)
+
+    if (customTreeUri.isNotBlank()) {
+      val safSaved =
+        runCatching {
+          saveStreamToSafTree(
+            treeUriString = customTreeUri,
+            folderLabel = customFolderLabel,
+            inputStream = inputStream,
+            fileName = fileName,
+            mimeType = mimeType,
+            subFolder = subFolder,
+            albumName = albumName,
+            yearMonth = ym,
+            onBytesProgress = onBytesProgress,
+          )
+        }.getOrNull()
+      if (safSaved != null) {
+        return safSaved
+      }
+    }
+
     val baseDir =
       when (mediaType) {
         MediaType.VIDEO -> Environment.DIRECTORY_MOVIES
@@ -245,6 +301,82 @@ class MediaStorageHelper(private val context: Context) {
     }
   }
 
+  private fun saveStreamToSafTree(
+    treeUriString: String,
+    folderLabel: String,
+    inputStream: InputStream,
+    fileName: String,
+    mimeType: String,
+    subFolder: String,
+    albumName: String,
+    yearMonth: String,
+    onBytesProgress: (Long) -> Unit,
+  ): SavedFileResult? {
+    val treeUri = runCatching { Uri.parse(treeUriString) }.getOrNull() ?: return null
+    val resolver = context.contentResolver
+    val rootDocId = runCatching { DocumentsContract.getTreeDocumentId(treeUri) }.getOrNull() ?: return null
+    val rootDocUri = DocumentsContract.buildDocumentUriUsingTree(treeUri, rootDocId)
+    val subDirUri = findOrCreateSafSubfolder(treeUri, rootDocId, rootDocUri, subFolder) ?: rootDocUri
+    val createdUri =
+      DocumentsContract.createDocument(resolver, subDirUri, mimeType, fileName) ?: return null
+
+    return try {
+      var totalCopied = 0L
+      resolver.openOutputStream(createdUri)?.use { out ->
+        totalCopied = copyWithProgress(inputStream, out, onBytesProgress)
+      } ?: throw IllegalStateException("Unable to open SAF output stream for $createdUri")
+      val baseLabel = folderLabel.ifBlank { extractTreeFolderLabel(treeUri) }.trimEnd('/')
+      SavedFileResult(
+        uriString = createdUri.toString(),
+        relativePath = "$baseLabel/$subFolder/",
+        albumName = albumName,
+        fileSizeBytes = totalCopied,
+        yearMonth = yearMonth,
+      )
+    } catch (t: Throwable) {
+      runCatching { DocumentsContract.deleteDocument(resolver, createdUri) }
+      throw t
+    }
+  }
+
+  private fun findOrCreateSafSubfolder(
+    treeUri: Uri,
+    parentDocId: String,
+    parentDocUri: Uri,
+    folderName: String,
+  ): Uri? {
+    val resolver = context.contentResolver
+    val childrenUri = DocumentsContract.buildChildDocumentsUriUsingTree(treeUri, parentDocId)
+    val projection =
+      arrayOf(
+        DocumentsContract.Document.COLUMN_DOCUMENT_ID,
+        DocumentsContract.Document.COLUMN_DISPLAY_NAME,
+        DocumentsContract.Document.COLUMN_MIME_TYPE,
+      )
+    runCatching {
+      resolver.query(childrenUri, projection, null, null, null)?.use { cursor ->
+        val idIdx = cursor.getColumnIndexOrThrow(DocumentsContract.Document.COLUMN_DOCUMENT_ID)
+        val nameIdx = cursor.getColumnIndexOrThrow(DocumentsContract.Document.COLUMN_DISPLAY_NAME)
+        val mimeIdx = cursor.getColumnIndexOrThrow(DocumentsContract.Document.COLUMN_MIME_TYPE)
+        while (cursor.moveToNext()) {
+          val name = cursor.getString(nameIdx)
+          val mime = cursor.getString(mimeIdx)
+          if (name == folderName && mime == DocumentsContract.Document.MIME_TYPE_DIR) {
+            return DocumentsContract.buildDocumentUriUsingTree(treeUri, cursor.getString(idIdx))
+          }
+        }
+      }
+    }
+    return runCatching {
+      DocumentsContract.createDocument(
+        resolver,
+        parentDocUri,
+        DocumentsContract.Document.MIME_TYPE_DIR,
+        folderName,
+      )
+    }.getOrNull()
+  }
+
   /**
    * Moves an existing media file to a new album/subfolder while preserving its MediaStore integrity
    * so Room database history (externalId) remains intact.
@@ -252,6 +384,8 @@ class MediaStorageHelper(private val context: Context) {
   fun moveMediaToAlbum(
     entity: DownloadedMediaEntity,
     newAlbumRaw: String,
+    customTreeUri: String = "",
+    customFolderLabel: String = "",
   ): Pair<String, String>? {
     val cleanAlbum = sanitizeSegment(newAlbumRaw.ifBlank { "Custom" })
     val baseDir =
@@ -262,6 +396,56 @@ class MediaStorageHelper(private val context: Context) {
       }
     val newRelativePath = "$baseDir/NexoDL/$cleanAlbum/"
     val srcUri = Uri.parse(entity.localUri)
+
+    if (customTreeUri.isNotBlank() && srcUri.authority?.contains("documents") == true) {
+      val treeUri = runCatching { Uri.parse(customTreeUri) }.getOrNull()
+      val rootDocId = treeUri?.let { runCatching { DocumentsContract.getTreeDocumentId(it) }.getOrNull() }
+      if (treeUri != null && rootDocId != null) {
+        val rootDocUri = DocumentsContract.buildDocumentUriUsingTree(treeUri, rootDocId)
+        val albumDirUri = findOrCreateSafSubfolder(treeUri, rootDocId, rootDocUri, cleanAlbum)
+        if (albumDirUri != null) {
+          val ext =
+            when (entity.mediaType) {
+              MediaType.VIDEO -> "mp4"
+              MediaType.PHOTO_SLIDE -> "jpg"
+              MediaType.AUDIO -> "mp3"
+            }
+          val mime =
+            when (entity.mediaType) {
+              MediaType.VIDEO -> "video/mp4"
+              MediaType.PHOTO_SLIDE -> "image/jpeg"
+              MediaType.AUDIO -> "audio/mpeg"
+            }
+          val dstUri =
+            runCatching {
+              DocumentsContract.createDocument(
+                context.contentResolver,
+                albumDirUri,
+                mime,
+                "${entity.externalId}_${System.currentTimeMillis()}.$ext",
+              )
+            }.getOrNull()
+          if (dstUri != null) {
+            val copied =
+              runCatching {
+                context.contentResolver.openInputStream(srcUri)?.use { input ->
+                  context.contentResolver.openOutputStream(dstUri)?.use { output ->
+                    input.copyTo(output)
+                  }
+                }
+                DocumentsContract.deleteDocument(context.contentResolver, srcUri)
+                true
+              }.getOrDefault(false)
+            if (copied) {
+              val baseLabel = customFolderLabel.ifBlank { extractTreeFolderLabel(treeUri) }.trimEnd('/')
+              return dstUri.toString() to "$baseLabel/$cleanAlbum/"
+            } else {
+              runCatching { DocumentsContract.deleteDocument(context.contentResolver, dstUri) }
+            }
+          }
+        }
+      }
+    }
 
     if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.Q && srcUri.scheme == "content") {
       val updated =
@@ -340,6 +524,9 @@ class MediaStorageHelper(private val context: Context) {
       if (uri.scheme == "file") {
         val f = File(uri.path.orEmpty())
         !f.exists() || f.delete()
+      } else if (DocumentsContract.isDocumentUri(context, uri)) {
+        runCatching { DocumentsContract.deleteDocument(context.contentResolver, uri) }.getOrDefault(false) ||
+          context.contentResolver.delete(uri, null, null) >= 0
       } else {
         context.contentResolver.delete(uri, null, null) >= 0
       }

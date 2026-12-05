@@ -238,4 +238,20 @@
     <string name="update_status_up_to_date">Up to date (latest on GitHub: %1$s)</string>
     <string name="update_status_error">Check failed: %1$s</string>
     <string name="update_opened_browser_toast">Opening GitHub release in browser…</string>
+
+    <!-- UX & Custom Download Folder -->
+    <string name="scan_clear_selection">Clear (%1$d)</string>
+    <string name="scan_clear_input">Clear input</string>
+    <string name="player_holding_2x">2x Speed</string>
+    <string name="about_open_btn">About &amp; Updates</string>
+    <string name="settings_section_downloads">Downloads &amp; Queue</string>
+    <string name="settings_section_storage">Storage &amp; Folder</string>
+    <string name="settings_section_sync">Auto-Sync</string>
+    <string name="settings_section_appearance">Appearance &amp; Language</string>
+    <string name="settings_download_location">Download Save Location</string>
+    <string name="settings_folder_default">Default (Movies / Pictures / Music / NexoDL)</string>
+    <string name="settings_choose_folder">Choose Folder</string>
+    <string name="settings_reset_folder">Reset Default</string>
+    <string name="settings_folder_updated">Save folder set to: %1$s</string>
+    <string name="settings_folder_reset">Restored default save location</string>
 </resources>

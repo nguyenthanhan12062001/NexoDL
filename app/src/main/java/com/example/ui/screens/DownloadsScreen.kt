@@ -61,6 +61,7 @@ import androidx.compose.ui.graphics.vector.ImageVector
 import androidx.compose.ui.hapticfeedback.HapticFeedbackType
 import androidx.compose.ui.input.pointer.pointerInput
 import androidx.compose.ui.layout.ContentScale
+import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.platform.LocalHapticFeedback
 import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.res.stringResource
@@ -104,6 +105,7 @@ fun DownloadsScreen(
 ) {
   val colors = NexoTheme.colors
   val haptic = LocalHapticFeedback.current
+  val dragThresholdPx = with(LocalDensity.current) { 56.dp.toPx() }
 
   val activeCount = tasks.count { it.status == DownloadStatus.DOWNLOADING }
   val queuedCount = tasks.count { it.status == DownloadStatus.QUEUED || it.status == DownloadStatus.WAITING_NETWORK }
@@ -159,186 +161,188 @@ fun DownloadsScreen(
       icon = Icons.Rounded.History,
     )
 
-    // 4-Stat Summary Row (clickable to jump to filter)
-    Surface(
-      modifier = Modifier.fillMaxWidth(),
-      shape = RoundedCornerShape(18.dp),
-      color = colors.surface,
-      border = BorderStroke(1.dp, colors.borderSubtle),
-    ) {
-      Row(
-        modifier = Modifier.fillMaxWidth().padding(vertical = NexoSpacing.sm, horizontal = NexoSpacing.xs),
-        horizontalArrangement = Arrangement.SpaceEvenly,
-      ) {
-        StatBox(
-          icon = Icons.Rounded.Sync,
-          count = activeCount,
-          label = stringResource(R.string.dl_stat_active),
-          tint = colors.infoCyan,
-          onClick = { onSelectFilter(DownloadFilter.ACTIVE) },
-        )
-        StatBox(
-          icon = Icons.Rounded.Schedule,
-          count = queuedCount,
-          label = stringResource(R.string.dl_stat_queued),
-          tint = colors.primaryGlow,
-          onClick = { onSelectFilter(DownloadFilter.QUEUED) },
-        )
-        StatBox(
-          icon = Icons.Rounded.CheckCircle,
-          count = doneCount,
-          label = stringResource(R.string.dl_stat_completed),
-          tint = colors.successEmerald,
-          onClick = { onSelectFilter(DownloadFilter.COMPLETED) },
-        )
-        StatBox(
-          icon = Icons.Rounded.Error,
-          count = failedCount,
-          label = stringResource(R.string.dl_stat_failed),
-          tint = colors.errorCoral,
-          onClick = { onSelectFilter(DownloadFilter.FAILED) },
-        )
-      }
-    }
-
-    Spacer(Modifier.height(NexoSpacing.xs))
-
-    // 2x2 Batch Controls
-    Column(
-      modifier = Modifier.fillMaxWidth(),
+    LazyColumn(
+      modifier = Modifier.weight(1f),
+      contentPadding = PaddingValues(bottom = 96.dp),
       verticalArrangement = Arrangement.spacedBy(NexoSpacing.xs),
     ) {
-      val hasPauseable = activeCount + queuedCount > 0
-      Row(
-        modifier = Modifier.fillMaxWidth(),
-        horizontalArrangement = Arrangement.spacedBy(NexoSpacing.xs),
-      ) {
-        BatchActionTile(
-          icon = if (hasPauseable) Icons.Rounded.Pause else Icons.Rounded.PlayArrow,
-          label = stringResource(if (hasPauseable) R.string.dl_pause_all else R.string.dl_resume_all),
-          onClick = if (hasPauseable) onPauseAll else onResumeAll,
-          modifier = Modifier.weight(1f).testTag("dl_pause_resume_all_btn"),
-        )
-        BatchActionTile(
-          icon = Icons.Rounded.Refresh,
-          label = stringResource(R.string.dl_retry_failed),
-          onClick = onRetryFailed,
-          modifier = Modifier.weight(1f).testTag("dl_retry_all_btn"),
-        )
+      item(key = "stats_summary", contentType = "stats") {
+        // 4-Stat Summary Row (clickable to jump to filter)
+        Surface(
+          modifier = Modifier.fillMaxWidth(),
+          shape = RoundedCornerShape(18.dp),
+          color = colors.surface,
+          border = BorderStroke(1.dp, colors.borderSubtle),
+        ) {
+          Row(
+            modifier = Modifier.fillMaxWidth().padding(vertical = NexoSpacing.sm, horizontal = NexoSpacing.xs),
+            horizontalArrangement = Arrangement.SpaceEvenly,
+          ) {
+            StatBox(
+              icon = Icons.Rounded.Sync,
+              count = activeCount,
+              label = stringResource(R.string.dl_stat_active),
+              tint = colors.infoCyan,
+              onClick = { onSelectFilter(DownloadFilter.ACTIVE) },
+            )
+            StatBox(
+              icon = Icons.Rounded.Schedule,
+              count = queuedCount,
+              label = stringResource(R.string.dl_stat_queued),
+              tint = colors.primaryGlow,
+              onClick = { onSelectFilter(DownloadFilter.QUEUED) },
+            )
+            StatBox(
+              icon = Icons.Rounded.CheckCircle,
+              count = doneCount,
+              label = stringResource(R.string.dl_stat_completed),
+              tint = colors.successEmerald,
+              onClick = { onSelectFilter(DownloadFilter.COMPLETED) },
+            )
+            StatBox(
+              icon = Icons.Rounded.Error,
+              count = failedCount,
+              label = stringResource(R.string.dl_stat_failed),
+              tint = colors.errorCoral,
+              onClick = { onSelectFilter(DownloadFilter.FAILED) },
+            )
+          }
+        }
       }
-      Row(
-        modifier = Modifier.fillMaxWidth(),
-        horizontalArrangement = Arrangement.spacedBy(NexoSpacing.xs),
-      ) {
-        BatchActionTile(
-          icon = Icons.Rounded.DeleteSweep,
-          label = stringResource(R.string.dl_clear_done),
-          onClick = onClearDone,
-          modifier = Modifier.weight(1f).testTag("dl_clear_done_btn"),
-        )
-        BatchActionTile(
-          icon = Icons.Rounded.DeleteOutline,
-          label = stringResource(R.string.dl_clear_failed),
-          onClick = onClearFailed,
-          tint = if (failedCount > 0) colors.errorCoral else colors.primaryGlow,
-          modifier = Modifier.weight(1f).testTag("dl_clear_failed_btn"),
-        )
+
+      item(key = "batch_controls", contentType = "batch_controls") {
+        // 2x2 Batch Controls
+        Column(
+          modifier = Modifier.fillMaxWidth(),
+          verticalArrangement = Arrangement.spacedBy(NexoSpacing.xs),
+        ) {
+          val hasPauseable = activeCount + queuedCount > 0
+          Row(
+            modifier = Modifier.fillMaxWidth(),
+            horizontalArrangement = Arrangement.spacedBy(NexoSpacing.xs),
+          ) {
+            BatchActionTile(
+              icon = if (hasPauseable) Icons.Rounded.Pause else Icons.Rounded.PlayArrow,
+              label = stringResource(if (hasPauseable) R.string.dl_pause_all else R.string.dl_resume_all),
+              onClick = if (hasPauseable) onPauseAll else onResumeAll,
+              modifier = Modifier.weight(1f).testTag("dl_pause_resume_all_btn"),
+            )
+            BatchActionTile(
+              icon = Icons.Rounded.Refresh,
+              label = stringResource(R.string.dl_retry_failed),
+              onClick = onRetryFailed,
+              modifier = Modifier.weight(1f).testTag("dl_retry_all_btn"),
+            )
+          }
+          Row(
+            modifier = Modifier.fillMaxWidth(),
+            horizontalArrangement = Arrangement.spacedBy(NexoSpacing.xs),
+          ) {
+            BatchActionTile(
+              icon = Icons.Rounded.DeleteSweep,
+              label = stringResource(R.string.dl_clear_done),
+              onClick = onClearDone,
+              modifier = Modifier.weight(1f).testTag("dl_clear_done_btn"),
+            )
+            BatchActionTile(
+              icon = Icons.Rounded.DeleteOutline,
+              label = stringResource(R.string.dl_clear_failed),
+              onClick = onClearFailed,
+              tint = if (failedCount > 0) colors.errorCoral else colors.primaryGlow,
+              modifier = Modifier.weight(1f).testTag("dl_clear_failed_btn"),
+            )
+          }
+        }
       }
-    }
 
-    Spacer(Modifier.height(NexoSpacing.xs))
+      item(key = "filter_and_sort", contentType = "filters") {
+        Column(verticalArrangement = Arrangement.spacedBy(4.dp)) {
+          // 6 Status Filter Chips
+          Row(
+            modifier = Modifier.fillMaxWidth().horizontalScroll(rememberScrollState()),
+            horizontalArrangement = Arrangement.spacedBy(6.dp),
+          ) {
+            val chipDefs =
+              listOf(
+                Triple(DownloadFilter.ALL, stringResource(R.string.dl_filter_all), tasks.size),
+                Triple(DownloadFilter.ACTIVE, stringResource(R.string.dl_filter_active), activeCount),
+                Triple(DownloadFilter.QUEUED, stringResource(R.string.dl_filter_queued), queuedCount),
+                Triple(DownloadFilter.COMPLETED, stringResource(R.string.dl_filter_completed), doneCount),
+                Triple(DownloadFilter.FAILED, stringResource(R.string.dl_filter_failed), failedCount),
+                Triple(DownloadFilter.PAUSED, stringResource(R.string.dl_filter_paused), pausedCount),
+              )
+            chipDefs.forEach { (filter, label, count) ->
+              val selected = activeFilter == filter
+              FilterChip(
+                selected = selected,
+                onClick = { onSelectFilter(filter) },
+                label = { Text("$label ($count)", style = MaterialTheme.typography.labelSmall) },
+                colors =
+                  FilterChipDefaults.filterChipColors(
+                    selectedContainerColor = colors.primary,
+                    selectedLabelColor = colors.onPrimary,
+                    containerColor = colors.surface,
+                    labelColor = colors.textSecondary,
+                  ),
+                modifier = Modifier.testTag("dl_filter_${filter.name.lowercase()}"),
+              )
+            }
+          }
 
-    // 6 Status Filter Chips
-    Row(
-      modifier = Modifier.fillMaxWidth().horizontalScroll(rememberScrollState()),
-      horizontalArrangement = Arrangement.spacedBy(6.dp),
-    ) {
-      val chipDefs =
-        listOf(
-          Triple(DownloadFilter.ALL, stringResource(R.string.dl_filter_all), tasks.size),
-          Triple(DownloadFilter.ACTIVE, stringResource(R.string.dl_filter_active), activeCount),
-          Triple(DownloadFilter.QUEUED, stringResource(R.string.dl_filter_queued), queuedCount),
-          Triple(DownloadFilter.COMPLETED, stringResource(R.string.dl_filter_completed), doneCount),
-          Triple(DownloadFilter.FAILED, stringResource(R.string.dl_filter_failed), failedCount),
-          Triple(DownloadFilter.PAUSED, stringResource(R.string.dl_filter_paused), pausedCount),
-        )
-      chipDefs.forEach { (filter, label, count) ->
-        val selected = activeFilter == filter
-        FilterChip(
-          selected = selected,
-          onClick = { onSelectFilter(filter) },
-          label = { Text("$label ($count)", style = MaterialTheme.typography.labelSmall) },
-          colors =
-            FilterChipDefaults.filterChipColors(
-              selectedContainerColor = colors.primary,
-              selectedLabelColor = colors.onPrimary,
-              containerColor = colors.surface,
-              labelColor = colors.textSecondary,
-            ),
-          modifier = Modifier.testTag("dl_filter_${filter.name.lowercase()}"),
-        )
+          // Sort Order Selection Chips
+          Row(
+            modifier = Modifier.fillMaxWidth().horizontalScroll(rememberScrollState()),
+            horizontalArrangement = Arrangement.spacedBy(6.dp),
+            verticalAlignment = Alignment.CenterVertically,
+          ) {
+            Text(
+              text = stringResource(R.string.dl_sort_label) + ":",
+              style = MaterialTheme.typography.labelSmall,
+              color = colors.textSecondary,
+            )
+            val sortDefs =
+              listOf(
+                DownloadSortOrder.DEFAULT to R.string.dl_sort_default,
+                DownloadSortOrder.NAME_ASC to R.string.dl_sort_name,
+                DownloadSortOrder.SIZE_DESC to R.string.dl_sort_size,
+                DownloadSortOrder.PROGRESS_DESC to R.string.dl_sort_progress,
+                DownloadSortOrder.SPEED_DESC to R.string.dl_sort_speed,
+              )
+            sortDefs.forEach { (order, labelRes) ->
+              val selected = sortOrder == order
+              FilterChip(
+                selected = selected,
+                onClick = { onSelectSortOrder(order) },
+                label = { Text(stringResource(labelRes), style = MaterialTheme.typography.labelSmall) },
+                colors =
+                  FilterChipDefaults.filterChipColors(
+                    selectedContainerColor = colors.surfaceElevated,
+                    selectedLabelColor = colors.primaryGlow,
+                    containerColor = colors.surface,
+                    labelColor = colors.textSecondary,
+                  ),
+                modifier = Modifier.testTag("dl_sort_${order.name.lowercase()}"),
+              )
+            }
+          }
+        }
       }
-    }
 
-    Spacer(Modifier.height(4.dp))
-
-    // Sort Order Selection Chips
-    Row(
-      modifier = Modifier.fillMaxWidth().horizontalScroll(rememberScrollState()),
-      horizontalArrangement = Arrangement.spacedBy(6.dp),
-      verticalAlignment = Alignment.CenterVertically,
-    ) {
-      Text(
-        text = stringResource(R.string.dl_sort_label) + ":",
-        style = MaterialTheme.typography.labelSmall,
-        color = colors.textSecondary,
-      )
-      val sortDefs =
-        listOf(
-          DownloadSortOrder.DEFAULT to R.string.dl_sort_default,
-          DownloadSortOrder.NAME_ASC to R.string.dl_sort_name,
-          DownloadSortOrder.SIZE_DESC to R.string.dl_sort_size,
-          DownloadSortOrder.PROGRESS_DESC to R.string.dl_sort_progress,
-          DownloadSortOrder.SPEED_DESC to R.string.dl_sort_speed,
-        )
-      sortDefs.forEach { (order, labelRes) ->
-        val selected = sortOrder == order
-        FilterChip(
-          selected = selected,
-          onClick = { onSelectSortOrder(order) },
-          label = { Text(stringResource(labelRes), style = MaterialTheme.typography.labelSmall) },
-          colors =
-            FilterChipDefaults.filterChipColors(
-              selectedContainerColor = colors.surfaceElevated,
-              selectedLabelColor = colors.primaryGlow,
-              containerColor = colors.surface,
-              labelColor = colors.textSecondary,
-            ),
-          modifier = Modifier.testTag("dl_sort_${order.name.lowercase()}"),
-        )
-      }
-    }
-
-    Spacer(Modifier.height(NexoSpacing.xs))
-
-    if (localOrdered.isEmpty()) {
-      NexoEmptyState(
-        icon = Icons.Rounded.Download,
-        title = stringResource(R.string.dl_empty_title),
-        description = stringResource(R.string.dl_empty_desc),
-        modifier = Modifier.padding(top = NexoSpacing.md),
-      )
-    } else {
-      LazyColumn(
-        modifier = Modifier.weight(1f),
-        contentPadding = PaddingValues(bottom = 84.dp),
-        verticalArrangement = Arrangement.spacedBy(NexoSpacing.xs),
-      ) {
+      if (localOrdered.isEmpty()) {
+        item(key = "empty_downloads", contentType = "empty") {
+          NexoEmptyState(
+            icon = Icons.Rounded.Download,
+            title = stringResource(R.string.dl_empty_title),
+            description = stringResource(R.string.dl_empty_desc),
+            modifier = Modifier.padding(top = NexoSpacing.sm),
+          )
+        }
+      } else {
         itemsIndexed(
           items = localOrdered,
           key = { _, item -> item.id },
           contentType = { _, _ -> "download_task" },
-        ) { index, task ->
+        ) { _, task ->
           val isDragging = draggedId == task.id
           val canReorder =
             task.status == DownloadStatus.QUEUED ||
@@ -356,7 +360,7 @@ fun DownloadsScreen(
             onMoveToTop = { onMoveToTop(task.id) },
             dragHandleModifier =
               if (canReorder) {
-                Modifier.pointerInput(task.id, localOrdered.size) {
+                Modifier.pointerInput(task.id, localOrdered.size, dragThresholdPx) {
                   detectDragGesturesAfterLongPress(
                     onDragStart = {
                       haptic.performHapticFeedback(HapticFeedbackType.LongPress)
@@ -366,13 +370,12 @@ fun DownloadsScreen(
                     onDrag = { change, dragAmount ->
                       change.consume()
                       dragOffsetY += dragAmount.y
-                      val thresholdPx = 140f
                       val currentIdx = localOrdered.indexOfFirst { it.id == draggedId }
                       if (currentIdx >= 0) {
                         val targetIdx =
                           when {
-                            dragOffsetY > thresholdPx && currentIdx < localOrdered.lastIndex -> currentIdx + 1
-                            dragOffsetY < -thresholdPx && currentIdx > 0 -> currentIdx - 1
+                            dragOffsetY > dragThresholdPx && currentIdx < localOrdered.lastIndex -> currentIdx + 1
+                            dragOffsetY < -dragThresholdPx && currentIdx > 0 -> currentIdx - 1
                             else -> -1
                           }
                         if (targetIdx >= 0) {
@@ -614,14 +617,29 @@ private fun DownloadTaskCard(
           }
         }
         DownloadStatus.PAUSED, DownloadStatus.QUEUED, DownloadStatus.WAITING_NETWORK, DownloadStatus.VERIFYING -> {
-          Surface(
-            onClick = onResumeOrRetry,
-            shape = CircleShape,
-            color = colors.surfaceElevated,
-            border = BorderStroke(1.dp, colors.borderSubtle),
-            modifier = Modifier.size(40.dp),
+          Row(
+            horizontalArrangement = Arrangement.spacedBy(4.dp),
+            verticalAlignment = Alignment.CenterVertically,
           ) {
-            Icon(Icons.Rounded.PlayArrow, contentDescription = stringResource(R.string.action_resume), tint = colors.primaryGlow, modifier = Modifier.padding(8.dp))
+            IconButton(
+              onClick = onDelete,
+              modifier = Modifier.minimumInteractiveComponentSize().size(38.dp).testTag("dl_delete_${task.externalId}"),
+            ) {
+              Icon(
+                imageVector = Icons.Rounded.DeleteOutline,
+                contentDescription = stringResource(R.string.action_delete),
+                tint = colors.textMuted,
+              )
+            }
+            Surface(
+              onClick = onResumeOrRetry,
+              shape = CircleShape,
+              color = colors.surfaceElevated,
+              border = BorderStroke(1.dp, colors.borderSubtle),
+              modifier = Modifier.size(40.dp),
+            ) {
+              Icon(Icons.Rounded.PlayArrow, contentDescription = stringResource(R.string.action_resume), tint = colors.primaryGlow, modifier = Modifier.padding(8.dp))
+            }
           }
         }
         DownloadStatus.FAILED -> {

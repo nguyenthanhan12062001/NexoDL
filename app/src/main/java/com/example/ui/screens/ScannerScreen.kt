@@ -32,6 +32,8 @@ import androidx.compose.foundation.lazy.items
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
+import androidx.compose.foundation.text.KeyboardActions
+import androidx.compose.foundation.text.KeyboardOptions
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.rounded.Bookmark
 import androidx.compose.material.icons.rounded.BookmarkBorder
@@ -39,6 +41,7 @@ import androidx.compose.material.icons.rounded.Check
 import androidx.compose.material.icons.rounded.CheckCircle
 import androidx.compose.material.icons.rounded.Close
 import androidx.compose.material.icons.rounded.ContentPaste
+import androidx.compose.material.icons.rounded.Deselect
 import androidx.compose.material.icons.rounded.Download
 import androidx.compose.material.icons.rounded.ExpandMore
 import androidx.compose.material.icons.rounded.FilterAltOff
@@ -79,14 +82,18 @@ import androidx.compose.ui.draw.clip
 import androidx.compose.ui.geometry.Rect
 import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.hapticfeedback.HapticFeedbackType
 import androidx.compose.ui.layout.ContentScale
 import androidx.compose.ui.layout.boundsInRoot
 import androidx.compose.ui.layout.onGloballyPositioned
 import androidx.compose.ui.platform.LocalContext
+import androidx.compose.ui.platform.LocalFocusManager
+import androidx.compose.ui.platform.LocalHapticFeedback
 import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.res.painterResource
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.text.font.FontWeight
+import androidx.compose.ui.text.input.ImeAction
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import coil.compose.AsyncImage
@@ -120,6 +127,7 @@ fun ScannerScreen(
   onStartScan: () -> Unit,
   onToggleSelect: (String) -> Unit,
   onSelectAll: () -> Unit,
+  onClearSelection: () -> Unit = {},
   onSkipDownloaded: () -> Unit,
   onSelectLatest30: () -> Unit,
   onCycleViewMode: () -> Unit,
@@ -132,6 +140,8 @@ fun ScannerScreen(
 ) {
   val colors = NexoTheme.colors
   val context = LocalContext.current
+  val focusManager = LocalFocusManager.current
+  val haptic = LocalHapticFeedback.current
 
   Box(modifier = modifier.fillMaxSize()) {
     Column(modifier = Modifier.fillMaxSize().padding(horizontal = NexoSpacing.md)) {
@@ -328,7 +338,32 @@ fun ScannerScreen(
             leadingIcon = {
               Icon(Icons.Rounded.Link, contentDescription = null, tint = colors.textSecondary)
             },
+            trailingIcon = {
+              if (state.inputText.isNotEmpty()) {
+                IconButton(
+                  onClick = { onInputChange("") },
+                  modifier = Modifier.testTag("scan_clear_input_btn"),
+                ) {
+                  Icon(
+                    imageVector = Icons.Rounded.Close,
+                    contentDescription = stringResource(R.string.scan_clear_input),
+                    tint = colors.textSecondary,
+                  )
+                }
+              }
+            },
             singleLine = true,
+            keyboardOptions = KeyboardOptions(imeAction = ImeAction.Search),
+            keyboardActions =
+              KeyboardActions(
+                onSearch = {
+                  if (state.inputText.isNotBlank()) {
+                    focusManager.clearFocus()
+                    haptic.performHapticFeedback(HapticFeedbackType.TextHandleMove)
+                    onStartScan()
+                  }
+                }
+              ),
             shape = RoundedCornerShape(14.dp),
             colors =
               OutlinedTextFieldDefaults.colors(
@@ -371,7 +406,11 @@ fun ScannerScreen(
                 horizontalArrangement = Arrangement.spacedBy(2.dp),
               ) {
                 Button(
-                  onClick = onStartScan,
+                  onClick = {
+                    focusManager.clearFocus()
+                    haptic.performHapticFeedback(HapticFeedbackType.TextHandleMove)
+                    onStartScan()
+                  },
                   enabled = state.inputText.isNotBlank(),
                   shape = RoundedCornerShape(topStart = 14.dp, bottomStart = 14.dp, topEnd = 4.dp, bottomEnd = 4.dp),
                   colors = ButtonDefaults.buttonColors(containerColor = colors.primary),
@@ -468,7 +507,7 @@ fun ScannerScreen(
         }
       } else {
         // Content Area: supports 2-Col Grid, 3-Col Grid, and List View
-        val bottomPad = if (state.selectedIds.isNotEmpty()) 84.dp else 16.dp
+        val bottomPad = if (state.selectedIds.isNotEmpty()) 96.dp else 20.dp
         if (viewMode == ViewLayoutMode.LIST) {
           LazyColumn(
             modifier = Modifier.weight(1f),
@@ -490,9 +529,23 @@ fun ScannerScreen(
               item(key = "toolbar", contentType = "toolbar") {
                 SelectionToolbar(
                   viewMode = viewMode,
-                  onSelectAll = onSelectAll,
-                  onSkipDownloaded = onSkipDownloaded,
-                  onSelectLatest30 = onSelectLatest30,
+                  selectedCount = state.selectedIds.size,
+                  onSelectAll = {
+                    haptic.performHapticFeedback(HapticFeedbackType.TextHandleMove)
+                    onSelectAll()
+                  },
+                  onClearSelection = {
+                    haptic.performHapticFeedback(HapticFeedbackType.TextHandleMove)
+                    onClearSelection()
+                  },
+                  onSkipDownloaded = {
+                    haptic.performHapticFeedback(HapticFeedbackType.TextHandleMove)
+                    onSkipDownloaded()
+                  },
+                  onSelectLatest30 = {
+                    haptic.performHapticFeedback(HapticFeedbackType.TextHandleMove)
+                    onSelectLatest30()
+                  },
                   onCycleViewMode = onCycleViewMode,
                 )
               }
@@ -534,9 +587,23 @@ fun ScannerScreen(
               item(span = { GridItemSpan(cols) }, key = "toolbar", contentType = "toolbar") {
                 SelectionToolbar(
                   viewMode = viewMode,
-                  onSelectAll = onSelectAll,
-                  onSkipDownloaded = onSkipDownloaded,
-                  onSelectLatest30 = onSelectLatest30,
+                  selectedCount = state.selectedIds.size,
+                  onSelectAll = {
+                    haptic.performHapticFeedback(HapticFeedbackType.TextHandleMove)
+                    onSelectAll()
+                  },
+                  onClearSelection = {
+                    haptic.performHapticFeedback(HapticFeedbackType.TextHandleMove)
+                    onClearSelection()
+                  },
+                  onSkipDownloaded = {
+                    haptic.performHapticFeedback(HapticFeedbackType.TextHandleMove)
+                    onSkipDownloaded()
+                  },
+                  onSelectLatest30 = {
+                    haptic.performHapticFeedback(HapticFeedbackType.TextHandleMove)
+                    onSelectLatest30()
+                  },
                   onCycleViewMode = onCycleViewMode,
                 )
               }
@@ -567,7 +634,10 @@ fun ScannerScreen(
       modifier = Modifier.align(Alignment.BottomCenter).padding(NexoSpacing.md),
     ) {
       Button(
-        onClick = onDownloadSelected,
+        onClick = {
+          haptic.performHapticFeedback(HapticFeedbackType.LongPress)
+          onDownloadSelected()
+        },
         shape = RoundedCornerShape(16.dp),
         colors = ButtonDefaults.buttonColors(containerColor = colors.primary),
         modifier = Modifier.fillMaxWidth().height(52.dp).testTag("download_selected_cta"),
@@ -708,7 +778,9 @@ private fun ProfileSummaryCard(
 @Composable
 private fun SelectionToolbar(
   viewMode: ViewLayoutMode,
+  selectedCount: Int,
   onSelectAll: () -> Unit,
+  onClearSelection: () -> Unit,
   onSkipDownloaded: () -> Unit,
   onSelectLatest30: () -> Unit,
   onCycleViewMode: () -> Unit,
@@ -723,6 +795,16 @@ private fun SelectionToolbar(
       modifier = Modifier.weight(1f).horizontalScroll(rememberScrollState()),
       horizontalArrangement = Arrangement.spacedBy(6.dp),
     ) {
+      if (selectedCount > 0) {
+        FilterChip(
+          selected = true,
+          onClick = onClearSelection,
+          label = { Text(stringResource(R.string.scan_clear_selection, selectedCount), style = MaterialTheme.typography.labelSmall) },
+          leadingIcon = { Icon(Icons.Rounded.Deselect, contentDescription = null, modifier = Modifier.size(16.dp), tint = colors.onPrimary) },
+          colors = FilterChipDefaults.filterChipColors(selectedContainerColor = colors.errorCoral, selectedLabelColor = colors.onPrimary),
+          modifier = Modifier.testTag("chip_clear_selection"),
+        )
+      }
       FilterChip(
         selected = false,
         onClick = onSelectAll,

@@ -1014,6 +1014,30 @@ class ExampleRobolectricTest {
     assertFalse(upToDate.hasUpdate)
   }
 
+  @Test
+  fun customDownloadFolderPreferencesAndLabelExtractionWorkCleanly() = runTest {
+    val prefsRepo = UserPreferencesRepository(context)
+    val storage = MediaStorageHelper(context)
+
+    val primaryUri =
+      android.net.Uri.parse("content://com.android.externalstorage.documents/tree/primary%3ADownload%2FNexoDL")
+    assertEquals("Download/NexoDL", storage.extractTreeFolderLabel(primaryUri))
+
+    val sdUri =
+      android.net.Uri.parse("content://com.android.externalstorage.documents/tree/1A2B-3C4D%3AVideos%2FSaved")
+    assertEquals("1A2B-3C4D/Videos/Saved", storage.extractTreeFolderLabel(sdUri))
+
+    prefsRepo.setCustomDownloadFolder(primaryUri.toString(), "Download/NexoDL")
+    val saved = prefsRepo.preferences.first()
+    assertEquals(primaryUri.toString(), saved.customDownloadTreeUri)
+    assertEquals("Download/NexoDL", saved.customDownloadFolderLabel)
+
+    prefsRepo.clearCustomDownloadFolder()
+    val reset = prefsRepo.preferences.first()
+    assertEquals("", reset.customDownloadTreeUri)
+    assertEquals("", reset.customDownloadFolderLabel)
+  }
+
   private fun samplePost(id: String, title: String) =
     MediaPost(
       platform = PlatformType.TIKTOK,

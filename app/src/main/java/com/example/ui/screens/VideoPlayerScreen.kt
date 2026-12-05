@@ -66,12 +66,15 @@ import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.hapticfeedback.HapticFeedbackType
 import androidx.compose.ui.input.pointer.pointerInput
 import androidx.compose.ui.layout.ContentScale
 import androidx.compose.ui.platform.LocalContext
+import androidx.compose.ui.platform.LocalHapticFeedback
 import androidx.compose.ui.platform.LocalView
 import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.res.stringResource
+import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.viewinterop.AndroidView
@@ -177,13 +180,17 @@ fun VideoPlayerScreen(
   val activity = remember(context) { LocaleHelper.findActivity(context) }
   val scope = rememberCoroutineScope()
 
-  if (playlist.isEmpty()) {
+  var removedIds by remember(playlist) { mutableStateOf(emptySet<String>()) }
+  val activePlaylist =
+    remember(playlist, removedIds) { playlist.filterNot { removedIds.contains(it.id) } }
+
+  if (activePlaylist.isEmpty()) {
     LaunchedEffect(Unit) { onClose() }
     return
   }
 
   val (entries, initialOffsets) =
-    remember(playlist, initialIndex) { buildPlayerEntries(playlist, initialIndex) }
+    remember(activePlaylist) { buildPlayerEntries(activePlaylist, initialIndex) }
   val (initialEntryIndex, initialSlideIndex) = initialOffsets
 
   val pagerState =
@@ -196,6 +203,7 @@ fun VideoPlayerScreen(
   var autoAdvance by remember { mutableStateOf(true) }
   var playbackSpeed by remember { mutableFloatStateOf(1.0f) }
   var showControls by remember { mutableStateOf(true) }
+  var controlsInteractionTick by remember { mutableIntStateOf(0) }
 
   DisposableEffect(Unit) {
     onDispose {
@@ -229,28 +237,39 @@ fun VideoPlayerScreen(
             isActivePage = isActivePage,
             fileExists = fileExists,
             showControls = showControls,
-            onToggleControls = { showControls = !showControls },
+            controlsInteractionTick = controlsInteractionTick,
+            onControlsInteracted = { controlsInteractionTick++ },
+            onToggleControls = {
+              controlsInteractionTick++
+              showControls = !showControls
+            },
             onHideControls = { showControls = false },
             playbackSpeed = playbackSpeed,
             autoAdvance = autoAdvance,
             onCycleSpeed = {
+              controlsInteractionTick++
               val speeds = listOf(0.5f, 1.0f, 1.25f, 1.5f, 2.0f)
               val idx = speeds.indexOf(playbackSpeed)
               playbackSpeed = speeds[(idx + 1) % speeds.size]
             },
             onToggleOrientation = {
+              controlsInteractionTick++
               isLandscape = !isLandscape
               activity?.requestedOrientation =
                 if (isLandscape) ActivityInfo.SCREEN_ORIENTATION_SENSOR_LANDSCAPE
                 else ActivityInfo.SCREEN_ORIENTATION_UNSPECIFIED
             },
-            onToggleAutoAdvance = { autoAdvance = !autoAdvance },
+            onToggleAutoAdvance = {
+              controlsInteractionTick++
+              autoAdvance = !autoAdvance
+            },
             onCompleted = {
               if (autoAdvance && page < entries.lastIndex) {
                 scope.launch { pagerState.animateScrollToPage(page + 1) }
               }
             },
             onShare = {
+              controlsInteractionTick++
               val mime =
                 when (item.mediaType) {
                   MediaType.VIDEO -> "video/mp4"
@@ -260,8 +279,9 @@ fun VideoPlayerScreen(
               shareMediaUri(context, item.localUri, item.title, mime)
             },
             onDelete = {
+              removedIds = removedIds + item.id
               onDeleteItem(item)
-              if (playlist.size <= 1) onClose()
+              if (activePlaylist.size <= 1) onClose()
             },
             onClose = {
               activity?.requestedOrientation = ActivityInfo.SCREEN_ORIENTATION_UNSPECIFIED
@@ -288,8 +308,9 @@ fun VideoPlayerScreen(
               shareMediaUri(context, slide.localUri, slide.title, "image/jpeg")
             },
             onDelete = { slide ->
+              removedIds = removedIds + slide.id
               onDeleteItem(slide)
-              if (playlist.size <= 1) onClose()
+              if (activePlaylist.size <= 1) onClose()
             },
             onClose = {
               activity?.requestedOrientation = ActivityInfo.SCREEN_ORIENTATION_UNSPECIFIED
@@ -451,6 +472,8 @@ private fun PlayerPageContent(
   isActivePage: Boolean,
   fileExists: Boolean,
   showControls: Boolean,
+  controlsInteractionTick: Int,
+  onControlsInteracted: () -> Unit,
   onToggleControls: () -> Unit,
   onHideControls: () -> Unit,
   playbackSpeed: Float,
@@ -465,6 +488,7 @@ private fun PlayerPageContent(
 ) {
   val context = LocalContext.current
   val view = LocalView.current
+  val haptic = LocalHapticFeedback.current
   val colors = NexoTheme.colors
 
   var isPlaying by remember { mutableStateOf(true) }
@@ -475,6 +499,12 @@ private fun PlayerPageContent(
   var videoHeight by remember(item.id) { mutableIntStateOf(0) }
   var activeSurface by remember(item.id) { mutableStateOf<Surface?>(null) }
   var mediaPlayer by remember { mutableStateOf<MediaPlayer?>(null) }
+  var isHolding2x by remember(item.id) { mutableStateOf(false) }
+  var seekIndicatorText by remember(item.id) { mutableStateOf<String?>(null) }
+  var seekIndicatorLeft by remember(item.id) { mutableStateOf(false) }
+  var seekIndicatorTick by remember(item.id) { mutableIntStateOf(0) }
+
+  val effectiveSpeed = if (isHolding2x) 2.0f else playbackSpeed
 
   // Keep screen awake while video is actively playing on the visible page
   val shouldKeepScreenOn = isActivePage && isPlaying && fileExists && item.mediaType == MediaType.VIDEO
@@ -482,6 +512,22 @@ private fun PlayerPageContent(
     view.keepScreenOn = shouldKeepScreenOn
     onDispose {
       view.keepScreenOn = false
+    }
+  }
+
+  // Auto-hide controls after 3s during active playback
+  LaunchedEffect(showControls, isActivePage, isPlaying, isHolding2x, controlsInteractionTick) {
+    if (showControls && isActivePage && isPlaying && !isHolding2x && item.mediaType != MediaType.PHOTO_SLIDE) {
+      delay(3000L)
+      onHideControls()
+    }
+  }
+
+  // Clear -10s / +10s double-tap seek indicator shortly after feedback
+  LaunchedEffect(seekIndicatorTick) {
+    if (seekIndicatorTick > 0) {
+      delay(750L)
+      seekIndicatorText = null
     }
   }
 
@@ -516,7 +562,7 @@ private fun PlayerPageContent(
               durationMs = prepared.duration.coerceAtLeast(1)
               if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.M) {
                 runCatching {
-                  prepared.playbackParams = PlaybackParams().setSpeed(playbackSpeed)
+                  prepared.playbackParams = PlaybackParams().setSpeed(effectiveSpeed)
                 }
               }
               prepared.isLooping = !autoAdvance
@@ -536,6 +582,7 @@ private fun PlayerPageContent(
         }
       mediaPlayer = mp
       onDispose {
+        isHolding2x = false
         isVideoRendered = false
         runCatching {
           mp.setSurface(null)
@@ -556,10 +603,10 @@ private fun PlayerPageContent(
     }
   }
 
-  LaunchedEffect(playbackSpeed, mediaPlayer) {
+  LaunchedEffect(effectiveSpeed, mediaPlayer) {
     val mp = mediaPlayer ?: return@LaunchedEffect
     if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.M) {
-      runCatching { mp.playbackParams = PlaybackParams().setSpeed(playbackSpeed) }
+      runCatching { mp.playbackParams = PlaybackParams().setSpeed(effectiveSpeed) }
     }
   }
 
@@ -578,15 +625,33 @@ private fun PlayerPageContent(
     modifier =
       Modifier
         .fillMaxSize()
-        .pointerInput(mediaPlayer) {
+        .pointerInput(mediaPlayer, fileExists, isPlaying) {
           detectTapGestures(
             onTap = { onToggleControls() },
             onDoubleTap = { offset ->
               val mp = mediaPlayer ?: return@detectTapGestures
-              val delta = if (offset.x < size.width / 2f) -10_000 else 10_000
+              val isLeft = offset.x < size.width / 2f
+              val delta = if (isLeft) -10_000 else 10_000
               val nextPos = (mp.currentPosition + delta).coerceIn(0, durationMs)
               mp.seekTo(nextPos)
               positionMs = nextPos
+              seekIndicatorLeft = isLeft
+              seekIndicatorText = if (isLeft) "-10s" else "+10s"
+              seekIndicatorTick++
+              haptic.performHapticFeedback(HapticFeedbackType.TextHandleMove)
+            },
+            onLongPress = {
+              if (fileExists && item.mediaType == MediaType.VIDEO && isPlaying) {
+                isHolding2x = true
+                haptic.performHapticFeedback(HapticFeedbackType.LongPress)
+              }
+            },
+            onPress = {
+              try {
+                tryAwaitRelease()
+              } finally {
+                isHolding2x = false
+              }
             },
           )
         }
@@ -666,6 +731,59 @@ private fun PlayerPageContent(
       }
     }
 
+    // Hold-to-2x speed pill indicator
+    AnimatedVisibility(
+      visible = isHolding2x,
+      enter = fadeIn(),
+      exit = fadeOut(),
+      modifier = Modifier.align(Alignment.TopCenter).statusBarsPadding().padding(top = 16.dp),
+    ) {
+      Surface(
+        shape = RoundedCornerShape(999.dp),
+        color = Color.Black.copy(alpha = 0.72f),
+        modifier = Modifier.testTag("player_2x_badge"),
+      ) {
+        Row(
+          modifier = Modifier.padding(horizontal = 14.dp, vertical = 6.dp),
+          verticalAlignment = Alignment.CenterVertically,
+          horizontalArrangement = Arrangement.spacedBy(6.dp),
+        ) {
+          Icon(Icons.Rounded.Speed, contentDescription = null, tint = colors.primaryGlow, modifier = Modifier.size(16.dp))
+          Text(
+            text = stringResource(R.string.player_holding_2x),
+            style = MaterialTheme.typography.labelMedium,
+            fontWeight = FontWeight.SemiBold,
+            color = Color.White,
+          )
+        }
+      }
+    }
+
+    // Double-tap -10s / +10s feedback pill
+    AnimatedVisibility(
+      visible = seekIndicatorText != null,
+      enter = fadeIn(),
+      exit = fadeOut(),
+      modifier =
+        Modifier
+          .align(if (seekIndicatorLeft) Alignment.CenterStart else Alignment.CenterEnd)
+          .padding(horizontal = 32.dp),
+    ) {
+      Surface(
+        shape = RoundedCornerShape(999.dp),
+        color = Color.Black.copy(alpha = 0.7f),
+        modifier = Modifier.testTag("player_seek_badge"),
+      ) {
+        Text(
+          text = seekIndicatorText.orEmpty(),
+          style = MaterialTheme.typography.titleMedium,
+          fontWeight = FontWeight.Bold,
+          color = Color.White,
+          modifier = Modifier.padding(horizontal = 16.dp, vertical = 8.dp),
+        )
+      }
+    }
+
     AnimatedVisibility(
       visible = showControls,
       enter = fadeIn(),
@@ -686,6 +804,7 @@ private fun PlayerPageContent(
         if (fileExists && item.mediaType != MediaType.PHOTO_SLIDE) {
           Surface(
             onClick = {
+              onControlsInteracted()
               val mp = mediaPlayer ?: return@Surface
               if (mp.isPlaying) {
                 mp.pause()
@@ -729,6 +848,7 @@ private fun PlayerPageContent(
             Slider(
               value = if (durationMs > 0) positionMs.toFloat() / durationMs.toFloat() else 0f,
               onValueChange = { frac ->
+                onControlsInteracted()
                 val target = (frac * durationMs).toInt()
                 positionMs = target
                 mediaPlayer?.seekTo(target)

@@ -1,6 +1,8 @@
 package com.example.ui
 
 import android.content.Context
+import android.content.Intent
+import android.net.Uri
 import androidx.lifecycle.ViewModel
 import androidx.lifecycle.ViewModelProvider
 import androidx.lifecycle.viewModelScope
@@ -632,6 +634,10 @@ class NexoViewModel(
     }
   }
 
+  fun clearScannedSelection() {
+    _scannerState.update { it.copy(selectedIds = emptySet()) }
+  }
+
   fun skipAlreadyDownloaded() {
     val downloaded = downloadedMediaKeys.value
     _scannerState.update { state ->
@@ -816,10 +822,17 @@ class NexoViewModel(
   fun moveMediaToAlbum(items: List<DownloadedMediaEntity>, albumName: String) {
     if (items.isEmpty() || albumName.isBlank()) return
     viewModelScope.launch {
+      val currentPrefs = prefsRepo.preferences.first()
       var movedCount = 0
       withContext(Dispatchers.IO) {
         items.forEach { entity ->
-          val moved = storageHelper.moveMediaToAlbum(entity, albumName)
+          val moved =
+            storageHelper.moveMediaToAlbum(
+              entity = entity,
+              newAlbumRaw = albumName,
+              customTreeUri = currentPrefs.customDownloadTreeUri,
+              customFolderLabel = currentPrefs.customDownloadFolderLabel,
+            )
           if (moved != null) {
             repository.updateMediaLocationAndAlbum(
               id = entity.id,
@@ -885,6 +898,29 @@ class NexoViewModel(
 
   fun setFolderOrganization(mode: FolderOrganizationMode) {
     viewModelScope.launch { prefsRepo.setFolderOrganization(mode) }
+  }
+
+  fun setCustomDownloadFolder(treeUri: Uri) {
+    viewModelScope.launch {
+      runCatching {
+        val flags = Intent.FLAG_GRANT_READ_URI_PERMISSION or Intent.FLAG_GRANT_WRITE_URI_PERMISSION
+        appContext.contentResolver.takePersistableUriPermission(treeUri, flags)
+      }
+      val label = storageHelper.extractTreeFolderLabel(treeUri)
+      prefsRepo.setCustomDownloadFolder(treeUri.toString(), label)
+      val localizedCtx = LocaleHelper.wrapContext(appContext, preferences.value.language)
+      showToast(localizedCtx.getString(R.string.settings_folder_updated, label))
+      liveBus.log(LogLevel.INFO, "Updated download folder: $label")
+    }
+  }
+
+  fun resetCustomDownloadFolder() {
+    viewModelScope.launch {
+      prefsRepo.clearCustomDownloadFolder()
+      val localizedCtx = LocaleHelper.wrapContext(appContext, preferences.value.language)
+      showToast(localizedCtx.getString(R.string.settings_folder_reset))
+      liveBus.log(LogLevel.INFO, "Reset download folder to default MediaStore (Movies/NexoDL)")
+    }
   }
 
   fun setLanguage(language: AppLanguage) {

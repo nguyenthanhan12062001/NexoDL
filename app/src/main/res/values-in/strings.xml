@@ -238,4 +238,20 @@
     <string name="update_status_up_to_date">Sudah versi terbaru (di GitHub: %1$s)</string>
     <string name="update_status_error">Pemeriksaan gagal: %1$s</string>
     <string name="update_opened_browser_toast">Membuka rilis GitHub di browser…</string>
+
+    <!-- UX & Custom Download Folder -->
+    <string name="scan_clear_selection">Batal Pilih (%1$d)</string>
+    <string name="scan_clear_input">Hapus teks</string>
+    <string name="player_holding_2x">Kecepatan 2x</string>
+    <string name="about_open_btn">Tentang &amp; Pembaruan</string>
+    <string name="settings_section_downloads">Unduhan &amp; Antrean</string>
+    <string name="settings_section_storage">Penyimpanan &amp; Folder</string>
+    <string name="settings_section_sync">Sinkronisasi Otomatis</string>
+    <string name="settings_section_appearance">Tampilan &amp; Bahasa</string>
+    <string name="settings_download_location">Lokasi Simpan Unduhan</string>
+    <string name="settings_folder_default">Default (Movies / Pictures / Music / NexoDL)</string>
+    <string name="settings_choose_folder">Pilih Folder</string>
+    <string name="settings_reset_folder">Reset Default</string>
+    <string name="settings_folder_updated">Folder simpan diubah ke: %1$s</string>
+    <string name="settings_folder_reset">Lokasi simpan default dipulihkan</string>
 </resources>

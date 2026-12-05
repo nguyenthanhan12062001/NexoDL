@@ -5,12 +5,12 @@
   "activeChannel": "stable",
   "minimumSupportedVersionCode": 1,
   "stable": {
-    "versionName": "1.0.5",
-    "versionCode": 7,
-    "tag": "v1.0.5",
+    "versionName": "1.0.6",
+    "versionCode": 8,
+    "tag": "v1.0.6",
     "releaseDate": "2026-12-05",
     "status": "draft",
-    "releaseNotes": "Reliable GitHub release auto-update with Web/Atom fallback, inline update check status in Settings & About, and improved APK download launch handling."
+    "releaseNotes": "Custom download folder picker via Storage Access Framework, UX polish across Scanner, Downloads, Video Player (hold-to-2x, auto-hide controls, seek indicators), dedicated About & Updates sheet, and grouped Settings sections."
   },
   "beta": {
     "versionName": "1.1.0-beta.1",
@@ -21,6 +21,21 @@
     "releaseNotes": "Beta channel baseline prepared for upcoming multi-platform extractor previews."
   },
   "versionHistory": [
+    {
+      "versionName": "1.0.6",
+      "versionCode": 8,
+      "channel": "stable",
+      "tag": "v1.0.6",
+      "releaseDate": "2026-12-05",
+      "status": "draft",
+      "releaseNotes": [
+        "Added custom download save folder selection and reset using Android Storage Access Framework (zero-permission OpenDocumentTree)",
+        "Added Scanner clear input button, IME Search action, quick selection clear chip, and subtle haptic feedback",
+        "Improved Downloads screen density with scrollable summary/filter headers, density-aware drag reorder threshold, and delete action on paused/queued tasks",
+        "Added Video Player auto-hide controls, double-tap -10s/+10s seek indicator, press-and-hold 2x playback speed, and instant playlist cleanup on delete",
+        "Moved About & Updates into a dedicated top-bar modal sheet on Channels and organized Settings into clean grouped section cards"
+      ]
+    },
     {
       "versionName": "1.0.5",
       "versionCode": 7,

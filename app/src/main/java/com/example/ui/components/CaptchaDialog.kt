@@ -3,7 +3,10 @@ package com.example.ui.components
 import android.annotation.SuppressLint
 import android.graphics.Bitmap
 import android.net.Uri
+import android.os.Build
+import android.view.ViewGroup
 import android.webkit.CookieManager
+import android.webkit.RenderProcessGoneDetail
 import android.webkit.WebChromeClient
 import android.webkit.WebResourceError
 import android.webkit.WebResourceRequest
@@ -42,8 +45,10 @@ import androidx.compose.material3.OutlinedButton
 import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.DisposableEffect
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
+import androidx.compose.runtime.key
 import androidx.compose.runtime.mutableIntStateOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
@@ -86,30 +91,52 @@ fun CaptchaVerificationDialog(
   var currentUrl by remember(safeInitialUrl) { mutableStateOf(safeInitialUrl) }
   var webError by remember(safeInitialUrl) { mutableStateOf<String?>(null) }
   var webViewRef by remember { mutableStateOf<WebView?>(null) }
+  var webViewNonce by remember(safeInitialUrl) { mutableIntStateOf(0) }
+  var autoRecoverAttempts by remember(safeInitialUrl) { mutableIntStateOf(0) }
   var detectedVideos by remember(safeInitialUrl) { mutableIntStateOf(0) }
   var isAutoScrolling by remember(safeInitialUrl) { mutableStateOf(false) }
   var scrollReachedEnd by remember(safeInitialUrl) { mutableStateOf(false) }
 
-  LaunchedEffect(webViewRef, safeInitialUrl) {
-    while (true) {
-      delay(1000L)
-      val wv = webViewRef ?: continue
-      wv.evaluateJavascript("window.__nexoCountDetected ? window.__nexoCountDetected() : 0") { raw ->
-        val parsed = raw?.trim()?.toIntOrNull() ?: 0
-        if (parsed > detectedVideos || !isAutoScrolling) {
-          detectedVideos = parsed
+  DisposableEffect(safeInitialUrl, webViewNonce) {
+    onDispose {
+      val wv = webViewRef
+      webViewRef = null
+      if (wv != null) {
+        runCatching {
+          wv.stopLoading()
+          wv.onPause()
+          (wv.parent as? ViewGroup)?.removeView(wv)
+          wv.removeAllViews()
+          wv.destroy()
         }
       }
     }
   }
 
-  LaunchedEffect(isAutoScrolling, webViewRef) {
-    if (!isAutoScrolling) return@LaunchedEffect
+  LaunchedEffect(webViewRef, safeInitialUrl, webError) {
+    if (webError != null) return@LaunchedEffect
+    while (true) {
+      delay(1000L)
+      val wv = webViewRef ?: continue
+      runCatching {
+        wv.evaluateJavascript("window.__nexoCountDetected ? window.__nexoCountDetected() : 0") { raw ->
+          val parsed = raw?.trim()?.toIntOrNull() ?: 0
+          if (parsed > detectedVideos || !isAutoScrolling) {
+            detectedVideos = parsed
+          }
+        }
+      }
+    }
+  }
+
+  LaunchedEffect(isAutoScrolling, webViewRef, webError) {
+    if (!isAutoScrolling || webError != null) return@LaunchedEffect
     var stagnantAtBottom = 0
     var lastCount = detectedVideos
     while (isAutoScrolling) {
       val wv = webViewRef ?: break
-      wv.evaluateJavascript("window.__nexoAutoScrollStep ? window.__nexoAutoScrollStep() : '{}'") { raw ->
+      runCatching {
+        wv.evaluateJavascript("window.__nexoAutoScrollStep ? window.__nexoAutoScrollStep() : '{}'") { raw ->
         val decoded =
           if (!raw.isNullOrBlank() && raw != "null") {
             runCatching { JSONTokener(raw).nextValue() as? String }.getOrNull().orEmpty()
@@ -136,6 +163,7 @@ fun CaptchaVerificationDialog(
               stagnantAtBottom = 0
             }
           }
+        }
         }
       }
       delay(1300L)
@@ -178,7 +206,12 @@ fun CaptchaVerificationDialog(
             IconButton(
               onClick = {
                 webError = null
-                webViewRef?.loadUrl(currentUrl)
+                isAutoScrolling = false
+                if (webViewRef == null) {
+                  webViewNonce++
+                } else {
+                  webViewRef?.loadUrl(currentUrl)
+                }
               },
             ) {
               Icon(Icons.Rounded.Refresh, contentDescription = stringResource(R.string.action_retry))
@@ -226,79 +259,111 @@ fun CaptchaVerificationDialog(
           border = BorderStroke(1.dp, colors.borderSubtle),
         ) {
           Box(modifier = Modifier.fillMaxSize()) {
-            AndroidView(
-              factory = { ctx ->
-                WebView(ctx).apply {
-                  webViewRef = this
-                  CookieManager.getInstance().setAcceptCookie(true)
-                  CookieManager.getInstance().setAcceptThirdPartyCookies(this, true)
-                  settings.javaScriptEnabled = true
-                  settings.domStorageEnabled = true
-                  settings.useWideViewPort = true
-                  settings.loadWithOverviewMode = true
-                  settings.setSupportZoom(true)
-                  settings.builtInZoomControls = true
-                  settings.displayZoomControls = false
-                  settings.layoutAlgorithm = WebSettings.LayoutAlgorithm.TEXT_AUTOSIZING
-                  settings.mixedContentMode = WebSettings.MIXED_CONTENT_COMPATIBILITY_MODE
-                  settings.userAgentString = TikTokExtractor.USER_AGENT
-                  setInitialScale(0)
-                  webChromeClient = WebChromeClient()
-                  webViewClient =
-                    object : WebViewClient() {
-                      override fun shouldOverrideUrlLoading(
-                        view: WebView?,
-                        request: WebResourceRequest?,
-                      ): Boolean {
-                        val targetUri = request?.url ?: return false
-                        val scheme = targetUri.scheme?.lowercase().orEmpty()
-                        if (scheme == "http" || scheme == "https") {
-                          return false
-                        }
-                        if (scheme == "intent") {
-                          val raw = targetUri.toString()
-                          val fallbackPrefix = "S.browser_fallback_url="
-                          val idx = raw.indexOf(fallbackPrefix)
-                          if (idx >= 0) {
-                            val encoded = raw.substring(idx + fallbackPrefix.length).substringBefore(";")
-                            val fallbackUrl = Uri.decode(encoded)
-                            if (fallbackUrl.startsWith("https://") || fallbackUrl.startsWith("http://")) {
-                              view?.loadUrl(fallbackUrl)
+            key(safeInitialUrl, webViewNonce) {
+              AndroidView(
+                factory = { ctx ->
+                  WebView(ctx).apply {
+                    webViewRef = this
+                    CookieManager.getInstance().setAcceptCookie(true)
+                    CookieManager.getInstance().setAcceptThirdPartyCookies(this, true)
+                    settings.javaScriptEnabled = true
+                    settings.domStorageEnabled = true
+                    settings.mediaPlaybackRequiresUserGesture = true
+                    settings.useWideViewPort = true
+                    settings.loadWithOverviewMode = true
+                    settings.setSupportZoom(true)
+                    settings.builtInZoomControls = true
+                    settings.displayZoomControls = false
+                    settings.setSupportMultipleWindows(false)
+                    settings.javaScriptCanOpenWindowsAutomatically = true
+                    settings.layoutAlgorithm = WebSettings.LayoutAlgorithm.TEXT_AUTOSIZING
+                    settings.mixedContentMode = WebSettings.MIXED_CONTENT_COMPATIBILITY_MODE
+                    settings.userAgentString = TikTokExtractor.USER_AGENT
+                    setInitialScale(0)
+                    webChromeClient = WebChromeClient()
+                    webViewClient =
+                      object : WebViewClient() {
+                        override fun shouldOverrideUrlLoading(
+                          view: WebView?,
+                          request: WebResourceRequest?,
+                        ): Boolean {
+                          val targetUri = request?.url ?: return false
+                          val scheme = targetUri.scheme?.lowercase().orEmpty()
+                          if (scheme == "http" || scheme == "https") {
+                            return false
+                          }
+                          if (scheme == "intent") {
+                            val raw = targetUri.toString()
+                            val fallbackPrefix = "S.browser_fallback_url="
+                            val idx = raw.indexOf(fallbackPrefix)
+                            if (idx >= 0) {
+                              val encoded = raw.substring(idx + fallbackPrefix.length).substringBefore(";")
+                              val fallbackUrl = Uri.decode(encoded)
+                              if (fallbackUrl.startsWith("https://") || fallbackUrl.startsWith("http://")) {
+                                view?.loadUrl(fallbackUrl)
+                              }
                             }
                           }
+                          return true
                         }
-                        return true
-                      }
 
-                      override fun onPageStarted(view: WebView?, url: String?, favicon: Bitmap?) {
-                        view?.evaluateJavascript(INSTALL_EXTRACTOR_JS, null)
-                      }
-
-                      override fun onPageFinished(view: WebView?, url: String?) {
-                        if (!url.isNullOrBlank() && (url.startsWith("http://") || url.startsWith("https://"))) {
-                          currentUrl = url
-                          CookieManager.getInstance().flush()
+                        override fun onPageStarted(view: WebView?, url: String?, favicon: Bitmap?) {
+                          view?.evaluateJavascript(INSTALL_EXTRACTOR_JS, null)
                         }
-                        view?.evaluateJavascript(INSTALL_EXTRACTOR_JS, null)
-                        view?.evaluateJavascript(FIT_VIEWPORT_JS, null)
-                        view?.postDelayed({ view.evaluateJavascript(FIT_VIEWPORT_JS, null) }, 800L)
-                      }
 
-                      override fun onReceivedError(
-                        view: WebView?,
-                        request: WebResourceRequest?,
-                        error: WebResourceError?,
-                      ) {
-                        if (request?.isForMainFrame == true) {
-                          webError = error?.description?.toString()?.ifBlank { null } ?: "Unable to load verification page"
+                        override fun onPageFinished(view: WebView?, url: String?) {
+                          if (!url.isNullOrBlank() && (url.startsWith("http://") || url.startsWith("https://"))) {
+                            currentUrl = url
+                            CookieManager.getInstance().flush()
+                          }
+                          view?.evaluateJavascript(INSTALL_EXTRACTOR_JS, null)
+                          view?.evaluateJavascript(FIT_VIEWPORT_JS, null)
+                          view?.postDelayed({
+                            if (view.isAttachedToWindow) {
+                              view.evaluateJavascript(FIT_VIEWPORT_JS, null)
+                            }
+                          }, 800L)
+                        }
+
+                        override fun onReceivedError(
+                          view: WebView?,
+                          request: WebResourceRequest?,
+                          error: WebResourceError?,
+                        ) {
+                          if (request?.isForMainFrame == true) {
+                            webError = error?.description?.toString()?.ifBlank { null } ?: "Unable to load verification page"
+                          }
+                        }
+
+                        override fun onRenderProcessGone(
+                          view: WebView?,
+                          detail: RenderProcessGoneDetail?,
+                        ): Boolean {
+                          isAutoScrolling = false
+                          val dead = view ?: webViewRef
+                          if (webViewRef == dead) {
+                            webViewRef = null
+                          }
+                          runCatching {
+                            (dead?.parent as? ViewGroup)?.removeView(dead)
+                            dead?.destroy()
+                          }
+                          if (autoRecoverAttempts < 1) {
+                            autoRecoverAttempts++
+                            webError = null
+                            webViewNonce++
+                          } else {
+                            webError = "WebView renderer stopped (low memory). Tap Retry to reload."
+                          }
+                          return true
                         }
                       }
-                    }
-                  loadUrl(safeInitialUrl)
-                }
-              },
-              modifier = Modifier.fillMaxSize(),
-            )
+                    loadUrl(safeInitialUrl)
+                  }
+                },
+                modifier = Modifier.fillMaxSize(),
+              )
+            }
 
             webError?.let { msg ->
               Column(
@@ -327,7 +392,8 @@ fun CaptchaVerificationDialog(
                 OutlinedButton(
                   onClick = {
                     webError = null
-                    webViewRef?.loadUrl(safeInitialUrl)
+                    isAutoScrolling = false
+                    webViewNonce++
                   },
                 ) {
                   Icon(Icons.Rounded.Refresh, contentDescription = null, modifier = Modifier.size(16.dp))
@@ -440,8 +506,38 @@ private val INSTALL_EXTRACTOR_JS =
         u.indexOf('/aweme/v1/web/aweme/detail') >= 0 ||
         u.indexOf('/aweme/v1/web/aweme/related') >= 0 ||
         u.indexOf('/aweme/v1/web/user/profile') >= 0 ||
+        u.indexOf('/aweme/v1/web/discover/search') >= 0 ||
+        u.indexOf('/aweme/v1/web/search/') >= 0 ||
         u.indexOf('/web/api/v2/aweme/') >= 0
       );
+    }
+
+    function maybeAutoOpenExactDouyinMatch(list) {
+      try {
+        if (window.__nexoAutoJumped || !Array.isArray(list)) return;
+        var host = (window.location.hostname || '').toLowerCase();
+        var path = window.location.pathname || '';
+        if (host.indexOf('douyin.com') < 0 || path.indexOf('/search/') < 0) return;
+        var m = path.match(/\/search\/([^\/?#]+)/);
+        if (!m) return;
+        var query = decodeURIComponent(m[1]).replace(/^@/, '').trim().toLowerCase();
+        if (!query) return;
+
+        for (var i = 0; i < list.length; i++) {
+          var entry = list[i];
+          var u = (entry && (entry.user_info || entry.userInfo || entry)) || null;
+          if (!u || !u.sec_uid) continue;
+          var uid = String(u.unique_id || u.uniqueId || '').trim().toLowerCase();
+          var sid = String(u.short_id || u.shortId || '').trim().toLowerCase();
+          if (uid === query || sid === query) {
+            window.__nexoAutoJumped = true;
+            setTimeout(function() {
+              window.location.href = 'https://www.douyin.com/user/' + u.sec_uid;
+            }, 150);
+            return;
+          }
+        }
+      } catch (e) {}
     }
 
     function captureProfileCandidate(obj) {
@@ -471,6 +567,17 @@ private val INSTALL_EXTRACTOR_JS =
       try {
         if (!data || typeof data !== 'object') return;
         captureProfileCandidate(data);
+        if (Array.isArray(data.user_list)) {
+          maybeAutoOpenExactDouyinMatch(data.user_list);
+        }
+        if (Array.isArray(data.data)) {
+          for (var d = 0; d < data.data.length; d++) {
+            var block = data.data[d];
+            if (block && Array.isArray(block.user_list)) {
+              maybeAutoOpenExactDouyinMatch(block.user_list);
+            }
+          }
+        }
         var arr = data.itemList || data.items || data.aweme_list || data.awemeList || null;
         if (Array.isArray(arr)) {
           for (var i = 0; i < arr.length; i++) {

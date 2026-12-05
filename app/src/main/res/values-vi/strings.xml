@@ -238,4 +238,20 @@
     <string name="update_status_up_to_date">Đang dùng bản mới nhất (trên GitHub: %1$s)</string>
     <string name="update_status_error">Kiểm tra thất bại: %1$s</string>
     <string name="update_opened_browser_toast">Đang mở trang phát hành trên trình duyệt…</string>
+
+    <!-- UX & Custom Download Folder -->
+    <string name="scan_clear_selection">Bỏ chọn (%1$d)</string>
+    <string name="scan_clear_input">Xóa nội dung</string>
+    <string name="player_holding_2x">Tốc độ 2x</string>
+    <string name="about_open_btn">Thông tin &amp; Cập nhật</string>
+    <string name="settings_section_downloads">Tải xuống &amp; Hàng đợi</string>
+    <string name="settings_section_storage">Thư mục lưu &amp; Phân loại</string>
+    <string name="settings_section_sync">Đồng bộ tự động</string>
+    <string name="settings_section_appearance">Giao diện &amp; Ngôn ngữ</string>
+    <string name="settings_download_location">Thư mục lưu file tải về</string>
+    <string name="settings_folder_default">Mặc định (Movies / Pictures / Music / NexoDL)</string>
+    <string name="settings_choose_folder">Chọn thư mục</string>
+    <string name="settings_reset_folder">Đặt mặc định</string>
+    <string name="settings_folder_updated">Đã đổi thư mục lưu sang: %1$s</string>
+    <string name="settings_folder_reset">Đã khôi phục thư mục lưu mặc định</string>
 </resources>

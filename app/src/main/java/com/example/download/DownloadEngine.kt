@@ -216,7 +216,15 @@ class DownloadEngine(
       startForegroundService()
       queued.take(availableSlots).forEach { task ->
         if (activeJobs[task.id]?.isActive == true) return@forEach
-        val job = scope.launch { executeTaskWithCleanup(task, prefs.folderOrganization) }
+        val job =
+          scope.launch {
+            executeTaskWithCleanup(
+              initialTask = task,
+              orgMode = prefs.folderOrganization,
+              customTreeUri = prefs.customDownloadTreeUri,
+              customFolderLabel = prefs.customDownloadFolderLabel,
+            )
+          }
         activeJobs[task.id] = job
       }
     }
@@ -225,10 +233,12 @@ class DownloadEngine(
   private suspend fun executeTaskWithCleanup(
     initialTask: DownloadTaskEntity,
     orgMode: FolderOrganizationMode,
+    customTreeUri: String,
+    customFolderLabel: String,
   ) {
     val myJob = coroutineContext[Job]
     try {
-      executeTask(initialTask, orgMode)
+      executeTask(initialTask, orgMode, customTreeUri, customFolderLabel)
     } finally {
       _liveProgress.update { it - initialTask.id }
       if (myJob != null) {
@@ -240,6 +250,8 @@ class DownloadEngine(
   private suspend fun executeTask(
     initialTask: DownloadTaskEntity,
     orgMode: FolderOrganizationMode,
+    customTreeUri: String,
+    customFolderLabel: String,
   ) {
     var task = initialTask.copy(
       status = DownloadStatus.DOWNLOADING,
@@ -303,6 +315,8 @@ class DownloadEngine(
                 mediaType = MediaType.PHOTO_SLIDE,
                 orgMode = orgMode,
                 partKey = "photo_${idx + 1}",
+                customTreeUri = customTreeUri,
+                customFolderLabel = customFolderLabel,
               )
               mediaDao.upsert(
                 DownloadedMediaEntity(
@@ -336,6 +350,8 @@ class DownloadEngine(
               mediaType = MediaType.AUDIO,
               orgMode = orgMode,
               partKey = "audio",
+              customTreeUri = customTreeUri,
+              customFolderLabel = customFolderLabel,
             )
             recordSavedMedia(task, saved, MediaType.AUDIO)
           }
@@ -355,6 +371,8 @@ class DownloadEngine(
               mediaType = MediaType.VIDEO,
               orgMode = orgMode,
               partKey = "main",
+              customTreeUri = customTreeUri,
+              customFolderLabel = customFolderLabel,
             )
             recordSavedMedia(task, saved, MediaType.VIDEO)
 
@@ -368,6 +386,8 @@ class DownloadEngine(
                   mediaType = MediaType.AUDIO,
                   orgMode = orgMode,
                   partKey = "audio",
+                  customTreeUri = customTreeUri,
+                  customFolderLabel = customFolderLabel,
                 )
                 recordSavedMedia(task, audioSaved, MediaType.AUDIO)
               }
@@ -470,6 +490,8 @@ class DownloadEngine(
     mediaType: MediaType,
     orgMode: FolderOrganizationMode,
     partKey: String = "main",
+    customTreeUri: String = "",
+    customFolderLabel: String = "",
   ): SavedFileResult {
     val cleanUrl = url.trim()
     if (!cleanUrl.startsWith("http://", ignoreCase = true) && !cleanUrl.startsWith("https://", ignoreCase = true)) {
@@ -541,6 +563,8 @@ class DownloadEngine(
               mediaType = mediaType,
               channelHandle = task.channelHandle,
               orgMode = orgMode,
+              customTreeUri = customTreeUri,
+              customFolderLabel = customFolderLabel,
             )
           }
           runCatching { partFile.delete() }
@@ -621,6 +645,8 @@ class DownloadEngine(
           mediaType = mediaType,
           channelHandle = task.channelHandle,
           orgMode = orgMode,
+          customTreeUri = customTreeUri,
+          customFolderLabel = customFolderLabel,
         )
       }
     } catch (e: ExtractorException) {

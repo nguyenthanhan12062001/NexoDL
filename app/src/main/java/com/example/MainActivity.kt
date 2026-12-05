@@ -203,6 +203,12 @@ private fun NexoRootContent(viewModel: NexoViewModel) {
   // Request POST_NOTIFICATIONS cleanly on Android 13+ when starting downloads
   val notifPermissionLauncher =
     rememberLauncherForActivityResult(ActivityResultContracts.RequestPermission()) {}
+  val folderPickerLauncher =
+    rememberLauncherForActivityResult(ActivityResultContracts.OpenDocumentTree()) { uri ->
+      if (uri != null) {
+        viewModel.setCustomDownloadFolder(uri)
+      }
+    }
   val requestNotifIfNeeded: () -> Unit = {
     if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.TIRAMISU) {
       val granted =
@@ -304,6 +310,7 @@ private fun NexoRootContent(viewModel: NexoViewModel) {
               onStartScan = { viewModel.startScan() },
               onToggleSelect = viewModel::toggleVideoSelection,
               onSelectAll = viewModel::selectAllScanned,
+              onClearSelection = viewModel::clearScannedSelection,
               onSkipDownloaded = viewModel::skipAlreadyDownloaded,
               onSelectLatest30 = viewModel::selectLatest30New,
               onCycleViewMode = viewModel::cycleViewMode,
@@ -464,6 +471,8 @@ private fun NexoRootContent(viewModel: NexoViewModel) {
         availableUpdate = availableUpdate,
         updateCheckStatus = updateCheckStatus,
         onOpenUpdateDialog = viewModel::openUpdateDialog,
+        onPickDownloadFolder = { folderPickerLauncher.launch(null) },
+        onResetDownloadFolder = viewModel::resetCustomDownloadFolder,
       )
     }
 

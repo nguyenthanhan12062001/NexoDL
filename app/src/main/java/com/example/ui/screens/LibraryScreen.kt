@@ -362,7 +362,7 @@ fun LibraryScreen(
         LazyVerticalGrid(
           columns = GridCells.Fixed(2),
           modifier = Modifier.weight(1f),
-          contentPadding = PaddingValues(bottom = if (selectedIds.isNotEmpty()) 90.dp else 20.dp),
+          contentPadding = PaddingValues(bottom = if (selectedIds.isNotEmpty()) 96.dp else 20.dp),
           horizontalArrangement = Arrangement.spacedBy(NexoSpacing.xs),
           verticalArrangement = Arrangement.spacedBy(NexoSpacing.xs),
         ) {
