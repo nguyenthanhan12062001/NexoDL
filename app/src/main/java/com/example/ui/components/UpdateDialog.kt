@@ -39,6 +39,7 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.text.font.FontWeight
+import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.window.Dialog
 import androidx.compose.ui.window.DialogProperties
@@ -46,11 +47,13 @@ import com.example.R
 import com.example.ui.theme.NexoSpacing
 import com.example.ui.theme.NexoTheme
 import com.example.update.AppUpdateInfo
+import java.util.Locale
 
 @Composable
 fun UpdateAvailableDialog(
   updateInfo: AppUpdateInfo,
   onDismiss: () -> Unit,
+  onSkipVersion: () -> Unit = onDismiss,
   onDownloadApk: () -> Unit,
   onViewOnGitHub: () -> Unit,
 ) {
@@ -126,13 +129,40 @@ fun UpdateAvailableDialog(
 
         HorizontalDivider(color = colors.borderSubtle)
 
-        if (updateInfo.apkSize > 0L) {
-          val sizeMb = String.format("%.1f", updateInfo.apkSize / (1024.0 * 1024.0))
-          Text(
-            text = "${stringResource(R.string.update_size_label)}: ~$sizeMb MB",
-            style = MaterialTheme.typography.labelMedium,
-            color = colors.infoCyan,
-          )
+        if (updateInfo.releaseTitle.isNotBlank() || updateInfo.publishedAt.isNotBlank() || updateInfo.apkSize > 0L) {
+          Column(verticalArrangement = Arrangement.spacedBy(4.dp)) {
+            if (updateInfo.releaseTitle.isNotBlank()) {
+              Text(
+                text = updateInfo.releaseTitle,
+                style = MaterialTheme.typography.titleSmall.copy(fontWeight = FontWeight.SemiBold),
+                color = colors.textPrimary,
+                maxLines = 2,
+                overflow = TextOverflow.Ellipsis,
+              )
+            }
+            Row(
+              modifier = Modifier.fillMaxWidth(),
+              horizontalArrangement = Arrangement.SpaceBetween,
+              verticalAlignment = Alignment.CenterVertically,
+            ) {
+              if (updateInfo.apkSize > 0L) {
+                val sizeMb = String.format(Locale.US, "%.1f", updateInfo.apkSize / (1024.0 * 1024.0))
+                Text(
+                  text = "${stringResource(R.string.update_size_label)}: ~$sizeMb MB",
+                  style = MaterialTheme.typography.labelMedium,
+                  color = colors.infoCyan,
+                )
+              }
+              val dateLabel = updateInfo.publishedAt.take(10)
+              if (dateLabel.isNotBlank()) {
+                Text(
+                  text = "${stringResource(R.string.update_released_label)}: $dateLabel",
+                  style = MaterialTheme.typography.labelSmall,
+                  color = colors.textMuted,
+                )
+              }
+            }
+          }
         }
 
         if (updateInfo.releaseNotes.isNotBlank()) {
@@ -172,14 +202,24 @@ fun UpdateAvailableDialog(
             colors = ButtonDefaults.buttonColors(containerColor = colors.primary),
             modifier = Modifier.fillMaxWidth().testTag("update_download_btn"),
           ) {
-            Icon(Icons.Rounded.Download, contentDescription = null, modifier = Modifier.size(18.dp))
+            Icon(
+              imageVector = if (updateInfo.apkDownloadUrl != null) Icons.Rounded.Download else Icons.Rounded.OpenInNew,
+              contentDescription = null,
+              modifier = Modifier.size(18.dp),
+            )
             Spacer(Modifier.width(8.dp))
-            Text(stringResource(R.string.update_action_download))
+            Text(
+              text = stringResource(
+                if (updateInfo.apkDownloadUrl != null) R.string.update_action_download
+                else R.string.update_action_open_release
+              )
+            )
           }
 
           Row(
             modifier = Modifier.fillMaxWidth(),
             horizontalArrangement = Arrangement.spacedBy(8.dp),
+            verticalAlignment = Alignment.CenterVertically,
           ) {
             OutlinedButton(
               onClick = onViewOnGitHub,
@@ -188,7 +228,20 @@ fun UpdateAvailableDialog(
             ) {
               Icon(Icons.Rounded.OpenInNew, contentDescription = null, modifier = Modifier.size(16.dp))
               Spacer(Modifier.width(6.dp))
-              Text(stringResource(R.string.update_action_view_github), style = MaterialTheme.typography.labelMedium)
+              Text(
+                text = stringResource(R.string.update_action_view_github),
+                style = MaterialTheme.typography.labelMedium,
+                maxLines = 1,
+                overflow = TextOverflow.Ellipsis,
+              )
+            }
+
+            TextButton(
+              onClick = onSkipVersion,
+              shape = RoundedCornerShape(14.dp),
+              modifier = Modifier.testTag("update_skip_btn"),
+            ) {
+              Text(stringResource(R.string.update_action_skip), color = colors.textMuted)
             }
 
             TextButton(

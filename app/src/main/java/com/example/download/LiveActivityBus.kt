@@ -4,6 +4,7 @@ import com.example.extractor.LogLevel
 import java.text.SimpleDateFormat
 import java.util.Date
 import java.util.Locale
+import java.util.concurrent.atomic.AtomicLong
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.asStateFlow
@@ -36,7 +37,7 @@ data class LiveActivityBannerState(
 
 class LiveActivityBus {
   private val timeFormat = SimpleDateFormat("HH:mm:ss", Locale.US)
-  private var nextId = 1L
+  private val nextId = AtomicLong(1L)
 
   private val _logs = MutableStateFlow<List<LogEntry>>(emptyList())
   val logs: StateFlow<List<LogEntry>> = _logs.asStateFlow()
@@ -45,10 +46,11 @@ class LiveActivityBus {
   val banner: StateFlow<LiveActivityBannerState> = _banner.asStateFlow()
 
   fun log(level: LogLevel, message: String) {
+    val formattedTime = synchronized(timeFormat) { timeFormat.format(Date()) }
     val entry =
       LogEntry(
-        id = nextId++,
-        timestamp = timeFormat.format(Date()),
+        id = nextId.getAndIncrement(),
+        timestamp = formattedTime,
         level = level,
         message = message,
       )

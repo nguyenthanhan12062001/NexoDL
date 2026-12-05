@@ -24,6 +24,7 @@ import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.rounded.ArrowUpward
 import androidx.compose.material.icons.rounded.CheckCircle
+import androidx.compose.material.icons.rounded.DeleteOutline
 import androidx.compose.material.icons.rounded.DeleteSweep
 import androidx.compose.material.icons.rounded.Download
 import androidx.compose.material.icons.rounded.DragHandle
@@ -78,6 +79,7 @@ import com.example.ui.components.NexoScreenHeader
 import com.example.ui.components.formatFileBytes
 import com.example.ui.theme.NexoSpacing
 import com.example.ui.theme.NexoTheme
+import java.util.Locale
 
 @Composable
 fun DownloadsScreen(
@@ -90,8 +92,10 @@ fun DownloadsScreen(
   onResumeAll: () -> Unit,
   onRetryFailed: () -> Unit,
   onClearDone: () -> Unit,
+  onClearFailed: () -> Unit = {},
   onPauseTask: (String) -> Unit,
   onResumeOrRetryTask: (String) -> Unit,
+  onDeleteTask: (String) -> Unit = {},
   onMoveToTop: (String) -> Unit,
   onReorderQueued: (List<String>) -> Unit,
   modifier: Modifier = Modifier,
@@ -137,6 +141,10 @@ fun DownloadsScreen(
   var dragOffsetY by remember { mutableFloatStateOf(0f) }
 
   LaunchedEffect(sortedTasks, draggedId) {
+    if (draggedId != null && sortedTasks.none { it.id == draggedId }) {
+      draggedId = null
+      dragOffsetY = 0f
+    }
     if (draggedId == null) {
       localOrdered = sortedTasks
     }
@@ -193,30 +201,47 @@ fun DownloadsScreen(
 
     Spacer(Modifier.height(NexoSpacing.xs))
 
-    // 3 Batch Controls
-    Row(
+    // 2x2 Batch Controls
+    Column(
       modifier = Modifier.fillMaxWidth(),
-      horizontalArrangement = Arrangement.spacedBy(NexoSpacing.xs),
+      verticalArrangement = Arrangement.spacedBy(NexoSpacing.xs),
     ) {
       val hasPauseable = activeCount + queuedCount > 0
-      BatchActionTile(
-        icon = if (hasPauseable) Icons.Rounded.Pause else Icons.Rounded.PlayArrow,
-        label = stringResource(if (hasPauseable) R.string.dl_pause_all else R.string.dl_resume_all),
-        onClick = if (hasPauseable) onPauseAll else onResumeAll,
-        modifier = Modifier.weight(1f).testTag("dl_pause_resume_all_btn"),
-      )
-      BatchActionTile(
-        icon = Icons.Rounded.Refresh,
-        label = stringResource(R.string.dl_retry_failed),
-        onClick = onRetryFailed,
-        modifier = Modifier.weight(1f).testTag("dl_retry_all_btn"),
-      )
-      BatchActionTile(
-        icon = Icons.Rounded.DeleteSweep,
-        label = stringResource(R.string.dl_clear_done),
-        onClick = onClearDone,
-        modifier = Modifier.weight(1f).testTag("dl_clear_done_btn"),
-      )
+      Row(
+        modifier = Modifier.fillMaxWidth(),
+        horizontalArrangement = Arrangement.spacedBy(NexoSpacing.xs),
+      ) {
+        BatchActionTile(
+          icon = if (hasPauseable) Icons.Rounded.Pause else Icons.Rounded.PlayArrow,
+          label = stringResource(if (hasPauseable) R.string.dl_pause_all else R.string.dl_resume_all),
+          onClick = if (hasPauseable) onPauseAll else onResumeAll,
+          modifier = Modifier.weight(1f).testTag("dl_pause_resume_all_btn"),
+        )
+        BatchActionTile(
+          icon = Icons.Rounded.Refresh,
+          label = stringResource(R.string.dl_retry_failed),
+          onClick = onRetryFailed,
+          modifier = Modifier.weight(1f).testTag("dl_retry_all_btn"),
+        )
+      }
+      Row(
+        modifier = Modifier.fillMaxWidth(),
+        horizontalArrangement = Arrangement.spacedBy(NexoSpacing.xs),
+      ) {
+        BatchActionTile(
+          icon = Icons.Rounded.DeleteSweep,
+          label = stringResource(R.string.dl_clear_done),
+          onClick = onClearDone,
+          modifier = Modifier.weight(1f).testTag("dl_clear_done_btn"),
+        )
+        BatchActionTile(
+          icon = Icons.Rounded.DeleteOutline,
+          label = stringResource(R.string.dl_clear_failed),
+          onClick = onClearFailed,
+          tint = if (failedCount > 0) colors.errorCoral else colors.primaryGlow,
+          modifier = Modifier.weight(1f).testTag("dl_clear_failed_btn"),
+        )
+      }
     }
 
     Spacer(Modifier.height(NexoSpacing.xs))
@@ -325,6 +350,7 @@ fun DownloadsScreen(
             dragOffsetY = if (isDragging) dragOffsetY else 0f,
             onPause = { onPauseTask(task.id) },
             onResumeOrRetry = { onResumeOrRetryTask(task.id) },
+            onDelete = { onDeleteTask(task.id) },
             onMoveToTop = { onMoveToTop(task.id) },
             dragHandleModifier =
               if (canReorder) {
@@ -413,22 +439,23 @@ private fun BatchActionTile(
   label: String,
   onClick: () -> Unit,
   modifier: Modifier = Modifier,
+  tint: Color = NexoTheme.colors.primaryGlow,
 ) {
   val colors = NexoTheme.colors
   Surface(
     onClick = onClick,
-    modifier = modifier.height(64.dp),
+    modifier = modifier.height(54.dp),
     shape = RoundedCornerShape(14.dp),
     color = colors.surface,
     border = BorderStroke(1.dp, colors.borderSubtle),
   ) {
-    Column(
-      modifier = Modifier.padding(horizontal = 8.dp, vertical = 6.dp),
-      horizontalAlignment = Alignment.CenterHorizontally,
-      verticalArrangement = Arrangement.Center,
+    Row(
+      modifier = Modifier.padding(horizontal = 10.dp, vertical = 6.dp),
+      horizontalArrangement = Arrangement.Center,
+      verticalAlignment = Alignment.CenterVertically,
     ) {
-      Icon(icon, contentDescription = null, tint = colors.primaryGlow, modifier = Modifier.size(18.dp))
-      Spacer(Modifier.height(4.dp))
+      Icon(icon, contentDescription = null, tint = tint, modifier = Modifier.size(17.dp))
+      Spacer(Modifier.width(6.dp))
       Text(label, style = MaterialTheme.typography.labelSmall, color = colors.textPrimary, maxLines = 1, overflow = TextOverflow.Ellipsis)
     }
   }
@@ -442,6 +469,7 @@ private fun DownloadTaskCard(
   dragOffsetY: Float,
   onPause: () -> Unit,
   onResumeOrRetry: () -> Unit,
+  onDelete: () -> Unit,
   onMoveToTop: () -> Unit,
   dragHandleModifier: Modifier,
 ) {
@@ -504,7 +532,7 @@ private fun DownloadTaskCard(
               color = colors.primary,
               trackColor = colors.surfaceVariant,
             )
-            val speedMb = String.format("%.1f MB/s", task.speedBytesPerSec / (1024.0 * 1024.0))
+            val speedMb = String.format(Locale.US, "%.1f MB/s", task.speedBytesPerSec / (1024.0 * 1024.0))
             val infoLine =
               if (task.errorMessage.isNotBlank()) task.errorMessage
               else "${formatFileBytes(task.bytesDownloaded)} / ${formatFileBytes(task.totalBytes)} • $speedMb"
@@ -585,14 +613,29 @@ private fun DownloadTaskCard(
           }
         }
         DownloadStatus.FAILED -> {
-          Surface(
-            onClick = onResumeOrRetry,
-            shape = CircleShape,
-            color = colors.errorCoral.copy(alpha = 0.16f),
-            border = BorderStroke(1.dp, colors.errorCoral),
-            modifier = Modifier.size(40.dp),
+          Row(
+            horizontalArrangement = Arrangement.spacedBy(6.dp),
+            verticalAlignment = Alignment.CenterVertically,
           ) {
-            Icon(Icons.Rounded.Refresh, contentDescription = stringResource(R.string.action_retry), tint = colors.errorCoral, modifier = Modifier.padding(8.dp))
+            IconButton(
+              onClick = onDelete,
+              modifier = Modifier.minimumInteractiveComponentSize().size(40.dp).testTag("dl_delete_${task.externalId}"),
+            ) {
+              Icon(
+                imageVector = Icons.Rounded.DeleteOutline,
+                contentDescription = stringResource(R.string.action_delete),
+                tint = colors.textMuted,
+              )
+            }
+            Surface(
+              onClick = onResumeOrRetry,
+              shape = CircleShape,
+              color = colors.errorCoral.copy(alpha = 0.16f),
+              border = BorderStroke(1.dp, colors.errorCoral),
+              modifier = Modifier.size(40.dp).testTag("dl_retry_${task.externalId}"),
+            ) {
+              Icon(Icons.Rounded.Refresh, contentDescription = stringResource(R.string.action_retry), tint = colors.errorCoral, modifier = Modifier.padding(8.dp))
+            }
           }
         }
         DownloadStatus.COMPLETED -> {

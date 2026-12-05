@@ -555,6 +555,159 @@ class ExampleRobolectricTest {
     assertEquals("https://www.tiktok.com/@anime.edits", vm.scannerState.value.inputText)
   }
 
+  @Test
+  fun githubUpdateCheckerDetectsNewReleaseParsesApkAndComparesSemver() = runTest {
+    assertTrue(com.example.update.GitHubUpdateChecker.isNewerVersion("v1.0.3", "1.0.2"))
+    assertTrue(com.example.update.GitHubUpdateChecker.isNewerVersion("v1.1.0", "1.1.0-beta.1"))
+    assertTrue(com.example.update.GitHubUpdateChecker.isNewerVersion("1.1.0-beta.2", "1.1.0-beta.1"))
+    assertFalse(com.example.update.GitHubUpdateChecker.isNewerVersion("v1.0.2", "1.0.2"))
+    assertFalse(com.example.update.GitHubUpdateChecker.isNewerVersion("1.0.1", "1.0.2"))
+
+    val mockClient =
+      OkHttpClient.Builder()
+        .addInterceptor(
+          Interceptor { chain ->
+            val payload =
+              """
+              {
+                "tag_name": "v1.0.5",
+                "name": "NexoDL v1.0.5",
+                "body": "- Added GitHub auto-update notifications",
+                "html_url": "https://github.com/nguyenthanhan12062001/NexoDL/releases/tag/v1.0.5",
+                "published_at": "2026-12-06T08:00:00Z",
+                "prerelease": false,
+                "assets": [
+                  {
+                    "name": "NexoDL-v1.0.5-stable.apk",
+                    "browser_download_url": "https://github.com/nguyenthanhan12062001/NexoDL/releases/download/v1.0.5/NexoDL-v1.0.5-stable.apk",
+                    "size": 15728640,
+                    "content_type": "application/vnd.android.package-archive"
+                  }
+                ]
+              }
+              """.trimIndent()
+            Response.Builder()
+              .request(chain.request())
+              .protocol(Protocol.HTTP_1_1)
+              .code(200)
+              .message("OK")
+              .body(payload.toResponseBody("application/json".toMediaType()))
+              .build()
+          }
+        )
+        .build()
+
+    val checker = com.example.update.GitHubUpdateChecker(client = mockClient)
+    val result = checker.checkForUpdate(currentVersion = "1.0.2", channel = "stable")
+    assertTrue(result.isSuccess)
+    val info = result.getOrThrow()
+    assertTrue(info.hasUpdate)
+    assertEquals("1.0.5", info.latestVersion)
+    assertEquals("NexoDL-v1.0.5-stable.apk", info.apkFileName)
+    assertEquals(15728640L, info.apkSize)
+    assertEquals("https://github.com/nguyenthanhan12062001/NexoDL/releases/tag/v1.0.5", info.releasePageUrl)
+
+    // Verify 404 (no published releases yet) gracefully returns hasUpdate = false
+    val emptyClient =
+      OkHttpClient.Builder()
+        .addInterceptor(
+          Interceptor { chain ->
+            val url = chain.request().url.toString()
+            if (url.endsWith("/releases/latest")) {
+              Response.Builder()
+                .request(chain.request())
+                .protocol(Protocol.HTTP_1_1)
+                .code(404)
+                .message("Not Found")
+                .body("""{"message":"Not Found"}""".toResponseBody("application/json".toMediaType()))
+                .build()
+            } else {
+              Response.Builder()
+                .request(chain.request())
+                .protocol(Protocol.HTTP_1_1)
+                .code(200)
+                .message("OK")
+                .body("[]".toResponseBody("application/json".toMediaType()))
+                .build()
+            }
+          }
+        )
+        .build()
+
+    val emptyChecker = com.example.update.GitHubUpdateChecker(client = emptyClient)
+    val emptyResult = emptyChecker.checkForUpdate(currentVersion = "1.0.2", channel = "stable")
+    assertTrue(emptyResult.isSuccess)
+    assertFalse(emptyResult.getOrThrow().hasUpdate)
+  }
+
+  @Test
+  fun updatePreferencesAndNotificationChannelPersistCleanly() = runTest {
+    val prefsRepo = UserPreferencesRepository(context)
+    prefsRepo.setAutoCheckUpdates(false)
+    prefsRepo.setSkippedUpdateVersion("1.0.3")
+    prefsRepo.setLastNotifiedUpdateVersion("1.0.3")
+    prefsRepo.setLastUpdateCheckAt(987654321L)
+
+    val prefs = prefsRepo.preferences.first()
+    assertFalse(prefs.autoCheckUpdates)
+    assertEquals("1.0.3", prefs.skippedUpdateVersion)
+    assertEquals("1.0.3", prefs.lastNotifiedUpdateVersion)
+    assertEquals(987654321L, prefs.lastUpdateCheckAt)
+
+    com.example.update.UpdateNotificationHelper.ensureChannel(context)
+    val nm = context.getSystemService(android.app.NotificationManager::class.java)
+    assertNotNull(nm?.getNotificationChannel(com.example.update.UpdateNotificationHelper.CHANNEL_ID))
+  }
+
+  @Test
+  fun clearFailedAndRepeatedRetriesRemainStable() = runTest {
+    repository.enqueuePosts(
+      posts = listOf(
+        samplePost("f1", "Failed Video 1"),
+        samplePost("f2", "Failed Video 2"),
+        samplePost("c1", "Completed Video"),
+      ),
+      preferHd = true,
+      audioMode = AudioMode.KEEP_ORIGINAL,
+    )
+    val f1 = db.downloadTaskDao().getById("tiktok:f1")!!
+    val f2 = db.downloadTaskDao().getById("tiktok:f2")!!
+    val c1 = db.downloadTaskDao().getById("tiktok:c1")!!
+    db.downloadTaskDao().upsertAll(
+      listOf(
+        f1.copy(status = DownloadStatus.FAILED, errorMessage = "Expired URL", retryCount = 3),
+        f2.copy(status = DownloadStatus.FAILED, errorMessage = "HTTP 403", retryCount = 3),
+        c1.copy(status = DownloadStatus.COMPLETED),
+      )
+    )
+
+    // Repeated retries clear URLs & reset retryCount cleanly
+    repeat(5) {
+      val current = db.downloadTaskDao().getById("tiktok:f1")!!
+      db.downloadTaskDao().upsert(current.copy(status = DownloadStatus.FAILED))
+      repository.resumeOrRetryTask("tiktok:f1")
+      val retried = db.downloadTaskDao().getById("tiktok:f1")!!
+      assertEquals(DownloadStatus.QUEUED, retried.status)
+      assertEquals(0, retried.retryCount)
+      assertEquals("", retried.downloadUrlHd)
+    }
+
+    // Clear only FAILED tasks, keeping QUEUED and COMPLETED
+    val beforeClear = db.downloadTaskDao().getById("tiktok:f1")!!
+    db.downloadTaskDao().upsert(beforeClear.copy(status = DownloadStatus.FAILED))
+    repository.clearFailed()
+    val remainingIds = repository.downloadTasks.first().map { it.id }.toSet()
+    assertEquals(setOf("tiktok:c1"), remainingIds)
+
+    // LiveActivityBus produces strictly unique IDs under rapid logging
+    val bus = LiveActivityBus()
+    repeat(50) { idx ->
+      bus.log(com.example.extractor.LogLevel.INFO, "Retry attempt $idx")
+    }
+    val logIds = bus.logs.value.map { it.id }
+    assertEquals(logIds.size, logIds.toSet().size)
+  }
+
   private fun samplePost(id: String, title: String) =
     MediaPost(
       platform = PlatformType.TIKTOK,

@@ -8,6 +8,7 @@ import com.example.NexoDlApp
 import com.example.R
 import com.example.update.AppUpdateInfo
 import com.example.update.GitHubUpdateChecker
+import com.example.update.UpdateCheckScheduler
 import com.example.data.local.AppLanguage
 import com.example.data.local.AppPreferences
 import com.example.data.local.AppThemeMode
@@ -124,15 +125,18 @@ class NexoViewModel(
   private val _downloadSortOrder = MutableStateFlow(DownloadSortOrder.DEFAULT)
   val downloadSortOrder: StateFlow<DownloadSortOrder> = _downloadSortOrder.asStateFlow()
 
-  private val _updateInfo = MutableStateFlow<AppUpdateInfo?>(null)
-  val updateInfo: StateFlow<AppUpdateInfo?> = _updateInfo.asStateFlow()
+  private val _availableUpdate = MutableStateFlow<AppUpdateInfo?>(null)
+  val availableUpdate: StateFlow<AppUpdateInfo?> = _availableUpdate.asStateFlow()
+
+  private val _showUpdateDialog = MutableStateFlow(false)
+  val showUpdateDialog: StateFlow<Boolean> = _showUpdateDialog.asStateFlow()
 
   private val _isCheckingUpdate = MutableStateFlow(false)
   val isCheckingUpdate: StateFlow<Boolean> = _isCheckingUpdate.asStateFlow()
 
   init {
     viewModelScope.launch {
-      kotlinx.coroutines.delay(2000L)
+      kotlinx.coroutines.delay(1500L)
       checkForUpdates(isManual = false)
     }
   }
@@ -699,6 +703,13 @@ class NexoViewModel(
     viewModelScope.launch { repository.clearCompleted() }
   }
 
+  fun clearFailedTasks() {
+    viewModelScope.launch {
+      repository.clearFailed()
+      liveBus.clearBanner()
+    }
+  }
+
   fun deleteTask(id: String) {
     viewModelScope.launch { repository.deleteTask(id) }
   }
@@ -858,13 +869,16 @@ class NexoViewModel(
   }
 
   fun setAutoCheckUpdates(enabled: Boolean) {
-    viewModelScope.launch { prefsRepo.setAutoCheckUpdates(enabled) }
+    viewModelScope.launch {
+      prefsRepo.setAutoCheckUpdates(enabled)
+      UpdateCheckScheduler.schedule(appContext, enabled)
+    }
   }
 
-  fun checkForUpdates(isManual: Boolean = false) {
+  fun checkForUpdates(isManual: Boolean = false, showDialogIfAvailable: Boolean = true) {
     if (_isCheckingUpdate.value) return
     viewModelScope.launch {
-      val currentPrefs = preferences.value
+      val currentPrefs = prefsRepo.preferences.first()
       if (!isManual && !currentPrefs.autoCheckUpdates) {
         return@launch
       }
@@ -881,11 +895,19 @@ class NexoViewModel(
         val result = updateChecker.checkForUpdate()
         result.onSuccess { info ->
           if (info.hasUpdate) {
-            _updateInfo.value = info
-          } else if (isManual) {
-            showToast(appContext.getString(R.string.update_already_latest, info.currentVersion))
+            _availableUpdate.value = info
+            liveBus.log(LogLevel.INFO, "New GitHub release found: v${info.latestVersion}")
+            if (showDialogIfAvailable && (isManual || info.latestVersion != currentPrefs.skippedUpdateVersion)) {
+              _showUpdateDialog.value = true
+            }
+          } else {
+            _availableUpdate.value = null
+            if (isManual) {
+              showToast(appContext.getString(R.string.update_already_latest, "v${info.currentVersion}"))
+            }
           }
-        }.onFailure {
+        }.onFailure { err ->
+          liveBus.log(LogLevel.WARNING, "Update check failed: ${err.message ?: "network error"}")
           if (isManual) {
             showToast(appContext.getString(R.string.update_check_failed))
           }
@@ -896,8 +918,39 @@ class NexoViewModel(
     }
   }
 
+  fun openUpdateDialog() {
+    if (_availableUpdate.value != null) {
+      _showUpdateDialog.value = true
+    } else {
+      checkForUpdates(isManual = true)
+    }
+  }
+
   fun dismissUpdateDialog() {
-    _updateInfo.value = null
+    _showUpdateDialog.value = false
+  }
+
+  fun skipUpdateVersion(version: String) {
+    _showUpdateDialog.value = false
+    viewModelScope.launch {
+      prefsRepo.setSkippedUpdateVersion(version)
+    }
+  }
+
+  fun downloadUpdateApk(info: AppUpdateInfo) {
+    _showUpdateDialog.value = false
+    val url = info.apkDownloadUrl ?: info.releasePageUrl
+    val enqueued =
+      GitHubUpdateChecker.startDownload(
+        context = appContext,
+        downloadUrl = url,
+        fileName = info.apkFileName,
+        versionLabel = info.latestVersion,
+      )
+    if (enqueued) {
+      showToast(appContext.getString(R.string.update_downloading_toast, info.latestVersion))
+    }
+    liveBus.log(LogLevel.INFO, "Started update download for v${info.latestVersion}: $url")
   }
 
   class Factory(private val app: NexoDlApp) : ViewModelProvider.Factory {

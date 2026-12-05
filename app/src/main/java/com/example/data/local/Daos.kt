@@ -56,7 +56,9 @@ interface DownloadTaskDao {
   @Query("UPDATE download_tasks SET status = 'QUEUED', errorKind = 'NONE', errorMessage = '' WHERE status IN ('PAUSED', 'WAITING_NETWORK')")
   suspend fun resumeAllPausedOrWaiting()
 
-  @Query("UPDATE download_tasks SET status = 'QUEUED', errorKind = 'NONE', errorMessage = '', retryCount = 0 WHERE status = 'FAILED'")
+  @Query(
+    "UPDATE download_tasks SET status = 'QUEUED', errorKind = 'NONE', errorMessage = '', retryCount = 0, bytesDownloaded = 0, speedBytesPerSec = 0, downloadUrlHd = CASE WHEN sourcePageUrl != '' THEN '' ELSE downloadUrlHd END, downloadUrlSd = CASE WHEN sourcePageUrl != '' THEN '' ELSE downloadUrlSd END, audioUrl = CASE WHEN sourcePageUrl != '' THEN '' ELSE audioUrl END WHERE status = 'FAILED'"
+  )
   suspend fun retryAllFailed()
 
   @Query("UPDATE download_tasks SET status = 'QUEUED', errorKind = 'NONE', errorMessage = '' WHERE status = 'WAITING_NETWORK'")
@@ -69,6 +71,9 @@ interface DownloadTaskDao {
 
   @Query("DELETE FROM download_tasks WHERE status = 'COMPLETED'")
   suspend fun clearCompleted()
+
+  @Query("DELETE FROM download_tasks WHERE status = 'FAILED'")
+  suspend fun clearFailed()
 
   @Query("DELETE FROM download_tasks WHERE id = :id")
   suspend fun deleteById(id: String)

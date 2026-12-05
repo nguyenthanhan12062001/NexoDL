@@ -16,12 +16,14 @@ import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.Job
 import kotlinx.coroutines.SupervisorJob
 import kotlinx.coroutines.cancel
+import kotlinx.coroutines.delay
 import kotlinx.coroutines.launch
 
 class DownloadForegroundService : Service() {
 
   private val scope = CoroutineScope(SupervisorJob() + Dispatchers.Main.immediate)
   private var observerJob: Job? = null
+  private var pendingStopJob: Job? = null
 
   override fun onCreate() {
     super.onCreate()
@@ -36,9 +38,18 @@ class DownloadForegroundService : Service() {
           val done = tasks.count { it.status == DownloadStatus.COMPLETED }
           val total = active + done
           if (active == 0) {
-            stopForeground(STOP_FOREGROUND_REMOVE)
-            stopSelf()
+            if (pendingStopJob?.isActive != true) {
+              pendingStopJob =
+                scope.launch {
+                  // Grace delay avoids startForegroundService/stopSelf race on rapid retries
+                  delay(700L)
+                  stopForeground(STOP_FOREGROUND_REMOVE)
+                  stopSelf()
+                }
+            }
           } else {
+            pendingStopJob?.cancel()
+            pendingStopJob = null
             val current = tasks.firstOrNull { it.status == DownloadStatus.DOWNLOADING }
             val pct =
               if (current != null && current.totalBytes > 0)
@@ -60,9 +71,16 @@ class DownloadForegroundService : Service() {
       }
   }
 
-  override fun onStartCommand(intent: Intent?, flags: Int, startId: Int): Int = START_STICKY
+  override fun onStartCommand(intent: Intent?, flags: Int, startId: Int): Int {
+    pendingStopJob?.cancel()
+    pendingStopJob = null
+    ensureChannel()
+    startForeground(NOTIFICATION_ID, buildNotification("NexoDL", "Preparing batch downloads…", 0, 0, true))
+    return START_NOT_STICKY
+  }
 
   override fun onDestroy() {
+    pendingStopJob?.cancel()
     observerJob?.cancel()
     scope.cancel()
     super.onDestroy()

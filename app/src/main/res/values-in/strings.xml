@@ -60,6 +60,7 @@
     <string name="dl_resume_all">Lanjut Semua</string>
     <string name="dl_retry_failed">Ulangi Gagal</string>
     <string name="dl_clear_done">Bersihkan Selesai</string>
+    <string name="dl_clear_failed">Hapus Gagal</string>
     <string name="dl_filter_all">Semua</string>
     <string name="dl_filter_active">Mengunduh</string>
     <string name="dl_filter_queued">Mengantre</string>
@@ -208,15 +209,27 @@
     <!-- GitHub Auto-Update & Notifications -->
     <string name="update_dialog_title">Versi Baru Tersedia</string>
     <string name="update_size_label">Ukuran Unduhan</string>
+    <string name="update_released_label">Dirilis</string>
     <string name="update_changelog_title">Yang baru dalam rilis ini</string>
     <string name="update_action_download">Unduh Pembaruan APK</string>
+    <string name="update_action_open_release">Buka Halaman Rilis</string>
     <string name="update_action_view_github">Lihat di GitHub</string>
+    <string name="update_action_skip">Lewati versi</string>
     <string name="update_action_later">Nanti</string>
     <string name="update_already_latest">Anda menggunakan versi terbaru (%1$s)</string>
     <string name="update_check_failed">Tidak dapat memeriksa pembaruan. Silakan periksa koneksi internet.</string>
+    <string name="update_downloading_toast">Mengunduh NexoDL v%1$s melalui Pengelola Unduhan…</string>
+    <string name="update_banner_title">Pembaruan tersedia: v%1$s</string>
+    <string name="update_banner_desc">Ketuk untuk melihat catatan rilis dan mengunduh versi terbaru</string>
+    <string name="update_notif_channel_name">Pembaruan Aplikasi</string>
+    <string name="update_notif_channel_desc">Notifikasi saat rilis NexoDL baru dipublikasikan di GitHub</string>
+    <string name="update_notif_title">NexoDL v%1$s tersedia</string>
+    <string name="update_notif_default_body">Rilis baru siap diunduh (v%1$s ➔ v%2$s). Ketuk untuk melihat.</string>
+    <string name="about_releases_btn">GitHub Releases</string>
     <string name="settings_update_section">Pembaruan Aplikasi</string>
-    <string name="settings_auto_check_updates">Periksa pembaruan otomatis</string>
+    <string name="settings_auto_check_updates">Periksa &amp; beri tahu rilis baru otomatis</string>
     <string name="settings_check_updates_now">Periksa pembaruan sekarang</string>
     <string name="settings_checking_updates">Memeriksa pembaruan…</string>
-    <string name="settings_current_version_label">Versi saat ini: %1$s</string>
+    <string name="settings_current_version_label">Versi saat ini: v%1$s</string>
+    <string name="settings_last_checked_label">Terakhir diperiksa: %1$s</string>
 </resources>

@@ -60,6 +60,7 @@
     <string name="dl_resume_all">Tiếp tục hết</string>
     <string name="dl_retry_failed">Thử lại lỗi</string>
     <string name="dl_clear_done">Dọn đã xong</string>
+    <string name="dl_clear_failed">Xóa mục lỗi</string>
     <string name="dl_filter_all">Tất cả</string>
     <string name="dl_filter_active">Đang tải</string>
     <string name="dl_filter_queued">Đang chờ</string>
@@ -208,15 +209,27 @@
     <!-- GitHub Auto-Update & Notifications -->
     <string name="update_dialog_title">Đã có phiên bản mới</string>
     <string name="update_size_label">Dung lượng tải</string>
+    <string name="update_released_label">Phát hành</string>
     <string name="update_changelog_title">Những điểm mới trong bản cập nhật</string>
     <string name="update_action_download">Tải bản cập nhật APK</string>
+    <string name="update_action_open_release">Mở trang phát hành</string>
     <string name="update_action_view_github">Xem trên GitHub</string>
+    <string name="update_action_skip">Bỏ qua bản này</string>
     <string name="update_action_later">Để sau</string>
     <string name="update_already_latest">Bạn đang sử dụng phiên bản mới nhất (%1$s)</string>
     <string name="update_check_failed">Không thể kiểm tra bản cập nhật. Vui lòng kiểm tra kết nối mạng.</string>
+    <string name="update_downloading_toast">Đang tải NexoDL v%1$s qua Trình tải xuống hệ thống…</string>
+    <string name="update_banner_title">Có bản cập nhật mới: v%1$s</string>
+    <string name="update_banner_desc">Chạm để xem thay đổi và tải về phiên bản mới nhất</string>
+    <string name="update_notif_channel_name">Cập nhật ứng dụng</string>
+    <string name="update_notif_channel_desc">Thông báo khi có bản phát hành NexoDL mới trên GitHub</string>
+    <string name="update_notif_title">Đã có NexoDL v%1$s</string>
+    <string name="update_notif_default_body">Phiên bản mới đã sẵn sàng (v%1$s ➔ v%2$s). Chạm để xem và tải về.</string>
+    <string name="about_releases_btn">GitHub Releases</string>
     <string name="settings_update_section">Cập nhật ứng dụng</string>
-    <string name="settings_auto_check_updates">Tự động kiểm tra bản cập nhật mới</string>
+    <string name="settings_auto_check_updates">Tự động kiểm tra &amp; báo bản mới</string>
     <string name="settings_check_updates_now">Kiểm tra cập nhật ngay</string>
     <string name="settings_checking_updates">Đang kiểm tra cập nhật…</string>
-    <string name="settings_current_version_label">Phiên bản hiện tại: %1$s</string>
+    <string name="settings_current_version_label">Phiên bản hiện tại: v%1$s</string>
+    <string name="settings_last_checked_label">Kiểm tra lần cuối: %1$s</string>
 </resources>

@@ -72,6 +72,7 @@ import com.example.ui.components.LiveActivityDock
 import com.example.ui.components.LiveLogBottomSheet
 import com.example.ui.components.UpdateAvailableDialog
 import com.example.update.GitHubUpdateChecker
+import com.example.update.UpdateNotificationHelper
 import com.example.ui.screens.ChannelsScreen
 import com.example.ui.screens.DownloadsScreen
 import com.example.ui.screens.LibraryScreen
@@ -118,6 +119,10 @@ class MainActivity : ComponentActivity() {
 
   private fun handleShareIntent(intent: Intent?) {
     if (intent == null) return
+    if (intent.getBooleanExtra(UpdateNotificationHelper.EXTRA_OPEN_UPDATE_DIALOG, false)) {
+      viewModel.openUpdateDialog()
+      return
+    }
     val rawCandidate =
       when (intent.action) {
         Intent.ACTION_SEND -> {
@@ -154,7 +159,8 @@ private fun NexoRootContent(viewModel: NexoViewModel) {
   val storageOverview by viewModel.storageOverview.collectAsStateWithLifecycle()
   val toastMessage by viewModel.toastMessage.collectAsStateWithLifecycle()
   val clipboardSuggestion by viewModel.clipboardSuggestion.collectAsStateWithLifecycle()
-  val updateInfo by viewModel.updateInfo.collectAsStateWithLifecycle()
+  val availableUpdate by viewModel.availableUpdate.collectAsStateWithLifecycle()
+  val showUpdateDialog by viewModel.showUpdateDialog.collectAsStateWithLifecycle()
   val isCheckingUpdate by viewModel.isCheckingUpdate.collectAsStateWithLifecycle()
 
   val lifecycleOwner = LocalLifecycleOwner.current
@@ -251,6 +257,10 @@ private fun NexoRootContent(viewModel: NexoViewModel) {
                     BadgedBox(badge = { Badge { Text("$activeQueueCount") } }) {
                       Icon(icon, contentDescription = stringResource(labelRes))
                     }
+                  } else if (tab == MainTab.CHANNELS && availableUpdate != null) {
+                    BadgedBox(badge = { Badge() }) {
+                      Icon(icon, contentDescription = stringResource(labelRes))
+                    }
                   } else {
                     Icon(icon, contentDescription = stringResource(labelRes))
                   }
@@ -345,11 +355,13 @@ private fun NexoRootContent(viewModel: NexoViewModel) {
                 viewModel.retryAllFailed()
               },
               onClearDone = viewModel::clearCompletedTasks,
+              onClearFailed = viewModel::clearFailedTasks,
               onPauseTask = viewModel::pauseTask,
               onResumeOrRetryTask = { id ->
                 requestNotifIfNeeded()
                 viewModel.resumeOrRetryTask(id)
               },
+              onDeleteTask = viewModel::deleteTask,
               onMoveToTop = viewModel::moveTaskToTop,
               onReorderQueued = viewModel::reorderQueuedTasks,
             )
@@ -383,6 +395,13 @@ private fun NexoRootContent(viewModel: NexoViewModel) {
               onDeleteChannel = viewModel::deleteChannel,
               onOpenSettings = { showSettingsSheet = true },
               onReplayOnboarding = viewModel::replayTutorial,
+              availableUpdate = availableUpdate,
+              isCheckingUpdate = isCheckingUpdate,
+              onCheckUpdatesNow = { viewModel.checkForUpdates(isManual = true) },
+              onOpenUpdateDialog = viewModel::openUpdateDialog,
+              onOpenReleasesPage = {
+                GitHubUpdateChecker.openBrowser(context, GitHubUpdateChecker.RELEASES_URL)
+              },
             )
           }
         }
@@ -433,6 +452,14 @@ private fun NexoRootContent(viewModel: NexoViewModel) {
         onAutoSyncWifiOnlyChange = viewModel::setAutoSyncWifiOnly,
         onThemeModeChange = viewModel::setThemeMode,
         onSkipDuplicatesChange = viewModel::setSkipDuplicates,
+        onAutoCheckUpdatesChange = { enabled ->
+          if (enabled) requestNotifIfNeeded()
+          viewModel.setAutoCheckUpdates(enabled)
+        },
+        onCheckUpdatesNow = { viewModel.checkForUpdates(isManual = true) },
+        isCheckingUpdate = isCheckingUpdate,
+        availableUpdate = availableUpdate,
+        onOpenUpdateDialog = viewModel::openUpdateDialog,
       )
     }
 
@@ -449,6 +476,21 @@ private fun NexoRootContent(viewModel: NexoViewModel) {
       onVerified = viewModel::onCaptchaVerified,
       onDismiss = viewModel::dismissCaptcha,
     )
+
+    if (showUpdateDialog) {
+      availableUpdate?.let { info ->
+        UpdateAvailableDialog(
+          updateInfo = info,
+          onDismiss = viewModel::dismissUpdateDialog,
+          onSkipVersion = { viewModel.skipUpdateVersion(info.latestVersion) },
+          onDownloadApk = { viewModel.downloadUpdateApk(info) },
+          onViewOnGitHub = {
+            viewModel.dismissUpdateDialog()
+            GitHubUpdateChecker.openBrowser(context, info.releasePageUrl)
+          },
+        )
+      }
+    }
 
     // First-Launch Onboarding -> Feature Discovery Flow
     if (!prefs.hasCompletedOnboarding) {

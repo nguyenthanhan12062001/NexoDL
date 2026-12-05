@@ -60,6 +60,7 @@
     <string name="dl_resume_all">Resume All</string>
     <string name="dl_retry_failed">Retry Failed</string>
     <string name="dl_clear_done">Clear Done</string>
+    <string name="dl_clear_failed">Clear Failed</string>
     <string name="dl_filter_all">All</string>
     <string name="dl_filter_active">Downloading</string>
     <string name="dl_filter_queued">Queued</string>
@@ -208,15 +209,27 @@
     <!-- GitHub Auto-Update & Notifications -->
     <string name="update_dialog_title">New Version Available</string>
     <string name="update_size_label">Download Size</string>
+    <string name="update_released_label">Released</string>
     <string name="update_changelog_title">What\'s new in this release</string>
     <string name="update_action_download">Download APK Update</string>
+    <string name="update_action_open_release">Open Release Page</string>
     <string name="update_action_view_github">View on GitHub</string>
+    <string name="update_action_skip">Skip version</string>
     <string name="update_action_later">Later</string>
     <string name="update_already_latest">You are using the latest version (%1$s)</string>
     <string name="update_check_failed">Unable to check for updates. Please check your connection.</string>
+    <string name="update_downloading_toast">Downloading NexoDL v%1$s via system Download Manager…</string>
+    <string name="update_banner_title">Update available: v%1$s</string>
+    <string name="update_banner_desc">Tap to view release notes and download the latest build</string>
+    <string name="update_notif_channel_name">App Updates</string>
+    <string name="update_notif_channel_desc">Notifications when a new NexoDL release is published on GitHub</string>
+    <string name="update_notif_title">NexoDL v%1$s is available</string>
+    <string name="update_notif_default_body">A new release is ready (v%1$s ➔ v%2$s). Tap to view and download.</string>
+    <string name="about_releases_btn">GitHub Releases</string>
     <string name="settings_update_section">App Updates</string>
-    <string name="settings_auto_check_updates">Auto-check for new updates</string>
+    <string name="settings_auto_check_updates">Auto-check &amp; notify on new releases</string>
     <string name="settings_check_updates_now">Check for updates now</string>
     <string name="settings_checking_updates">Checking for updates…</string>
-    <string name="settings_current_version_label">Current version: %1$s</string>
+    <string name="settings_current_version_label">Current version: v%1$s</string>
+    <string name="settings_last_checked_label">Last checked: %1$s</string>
 </resources>

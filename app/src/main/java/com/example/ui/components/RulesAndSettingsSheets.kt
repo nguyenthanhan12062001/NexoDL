@@ -17,6 +17,7 @@ import androidx.compose.foundation.text.KeyboardOptions
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.foundation.layout.width
 import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.rounded.NewReleases
 import androidx.compose.material.icons.rounded.Settings
 import androidx.compose.material.icons.rounded.SystemUpdate
 import androidx.compose.material.icons.rounded.Tune
@@ -47,6 +48,7 @@ import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.text.input.KeyboardType
 import androidx.compose.ui.unit.dp
+import com.example.BuildConfig
 import com.example.R
 import com.example.data.local.AppLanguage
 import com.example.data.local.AppPreferences
@@ -57,6 +59,9 @@ import com.example.data.local.FolderOrganizationMode
 import com.example.data.local.SavedChannelEntity
 import com.example.ui.theme.NexoSpacing
 import com.example.ui.theme.NexoTheme
+import com.example.update.AppUpdateInfo
+import java.text.DateFormat
+import java.util.Date
 
 @OptIn(ExperimentalMaterial3Api::class, ExperimentalLayoutApi::class)
 @Composable
@@ -216,6 +221,8 @@ fun AdvancedSettingsSheet(
   onAutoCheckUpdatesChange: (Boolean) -> Unit = {},
   onCheckUpdatesNow: () -> Unit = {},
   isCheckingUpdate: Boolean = false,
+  availableUpdate: AppUpdateInfo? = null,
+  onOpenUpdateDialog: () -> Unit = {},
 ) {
   val colors = NexoTheme.colors
   var concurrent by remember(prefs.concurrentDownloads) { mutableIntStateOf(prefs.concurrentDownloads) }
@@ -448,6 +455,59 @@ fun AdvancedSettingsSheet(
 
       HorizontalDivider(color = colors.borderSubtle)
       Text(stringResource(R.string.settings_update_section), style = MaterialTheme.typography.labelLarge, color = colors.textSecondary)
+
+      Row(
+        modifier = Modifier.fillMaxWidth(),
+        horizontalArrangement = Arrangement.SpaceBetween,
+        verticalAlignment = Alignment.CenterVertically,
+      ) {
+        Text(
+          text = stringResource(R.string.settings_current_version_label, BuildConfig.VERSION_NAME),
+          style = MaterialTheme.typography.labelMedium,
+          color = colors.textSecondary,
+        )
+        if (prefs.lastUpdateCheckAt > 0L) {
+          val checkedTime = DateFormat.getDateTimeInstance(DateFormat.SHORT, DateFormat.SHORT).format(Date(prefs.lastUpdateCheckAt))
+          Text(
+            text = stringResource(R.string.settings_last_checked_label, checkedTime),
+            style = MaterialTheme.typography.labelSmall,
+            color = colors.textMuted,
+          )
+        }
+      }
+
+      if (availableUpdate != null) {
+        Surface(
+          onClick = {
+            onDismiss()
+            onOpenUpdateDialog()
+          },
+          shape = RoundedCornerShape(14.dp),
+          color = colors.primary.copy(alpha = 0.14f),
+          border = BorderStroke(1.dp, colors.primary.copy(alpha = 0.45f)),
+          modifier = Modifier.fillMaxWidth().testTag("settings_update_banner"),
+        ) {
+          Row(
+            modifier = Modifier.padding(12.dp),
+            verticalAlignment = Alignment.CenterVertically,
+            horizontalArrangement = Arrangement.spacedBy(10.dp),
+          ) {
+            Icon(Icons.Rounded.NewReleases, contentDescription = null, tint = colors.primaryGlow)
+            Column(modifier = Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(2.dp)) {
+              Text(
+                text = stringResource(R.string.update_banner_title, availableUpdate.latestVersion),
+                style = MaterialTheme.typography.labelLarge,
+                color = colors.primaryGlow,
+              )
+              Text(
+                text = stringResource(R.string.update_banner_desc),
+                style = MaterialTheme.typography.labelSmall,
+                color = colors.textSecondary,
+              )
+            }
+          }
+        }
+      }
 
       Row(
         modifier = Modifier.fillMaxWidth(),

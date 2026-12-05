@@ -13,6 +13,11 @@ import com.example.extractor.CookieVault
 import com.example.extractor.ExtractorRegistry
 import com.example.extractor.TikTokExtractor
 import java.util.concurrent.TimeUnit
+import kotlinx.coroutines.CoroutineScope
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.SupervisorJob
+import kotlinx.coroutines.flow.firstOrNull
+import kotlinx.coroutines.launch
 import okhttp3.OkHttpClient
 
 class NexoDlApp : Application(), ImageLoaderFactory {
@@ -105,6 +110,15 @@ class NexoDlApp : Application(), ImageLoaderFactory {
       )
     updateChecker = com.example.update.GitHubUpdateChecker(appHttpClient)
     downloadEngine.startObserving()
+    com.example.update.UpdateNotificationHelper.ensureChannel(this)
+    CoroutineScope(SupervisorJob() + Dispatchers.IO).launch {
+      runCatching {
+        val prefs = preferences.preferences.firstOrNull()
+        if (prefs?.autoCheckUpdates != false) {
+          com.example.update.UpdateCheckScheduler.schedule(this@NexoDlApp, enabled = true)
+        }
+      }
+    }
   }
 
   override fun newImageLoader(): ImageLoader {

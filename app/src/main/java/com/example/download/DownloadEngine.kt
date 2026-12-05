@@ -25,8 +25,11 @@ import com.example.extractor.PlatformType
 import java.io.IOException
 import java.net.SocketTimeoutException
 import java.net.UnknownHostException
+import java.util.Locale
+import java.util.concurrent.ConcurrentHashMap
 import java.util.concurrent.atomic.AtomicBoolean
 import kotlin.coroutines.cancellation.CancellationException
+import kotlin.coroutines.coroutineContext
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.Job
@@ -60,7 +63,7 @@ class DownloadEngine(
   val liveBus: LiveActivityBus,
 ) {
   private val scope = CoroutineScope(SupervisorJob() + Dispatchers.IO)
-  private val activeJobs = mutableMapOf<String, Job>()
+  private val activeJobs = ConcurrentHashMap<String, Job>()
   private val schedulerMutex = Mutex()
   private val started = AtomicBoolean(false)
 
@@ -133,12 +136,14 @@ class DownloadEngine(
       val prefs = prefsRepo.preferences.first()
       val maxConcurrent = prefs.concurrentDownloads.coerceIn(1, 3)
 
-      // Cancel jobs for tasks no longer DOWNLOADING/QUEUED
-      val activeIds = tasks.filter { it.status == DownloadStatus.DOWNLOADING }.map { it.id }.toSet()
-      activeJobs.keys.toList().forEach { id ->
+      // Cancel jobs for tasks no longer DOWNLOADING/QUEUED or completed jobs
+      activeJobs.entries.toList().forEach { (id, job) ->
         val task = tasks.firstOrNull { it.id == id }
-        if (task == null || task.status == DownloadStatus.PAUSED || task.status == DownloadStatus.FAILED) {
-          activeJobs.remove(id)?.cancel()
+        if (!job.isActive || task == null || task.status == DownloadStatus.PAUSED || task.status == DownloadStatus.FAILED || task.status == DownloadStatus.COMPLETED) {
+          activeJobs.remove(id, job)
+          if (job.isActive && (task == null || task.status == DownloadStatus.PAUSED || task.status == DownloadStatus.FAILED)) {
+            job.cancel()
+          }
         }
       }
 
@@ -151,9 +156,6 @@ class DownloadEngine(
         it.status == DownloadStatus.QUEUED || (networkOnline && it.status == DownloadStatus.WAITING_NETWORK)
       }
       if (queued.isEmpty()) {
-        if (runningCount == 0 && activeIds.isEmpty()) {
-          stopForegroundServiceIfRunning()
-        }
         return
       }
 
@@ -173,8 +175,22 @@ class DownloadEngine(
       startForegroundService()
       queued.take(availableSlots).forEach { task ->
         if (activeJobs[task.id]?.isActive == true) return@forEach
-        val job = scope.launch { executeTask(task, prefs.folderOrganization) }
+        val job = scope.launch { executeTaskWithCleanup(task, prefs.folderOrganization) }
         activeJobs[task.id] = job
+      }
+    }
+  }
+
+  private suspend fun executeTaskWithCleanup(
+    initialTask: DownloadTaskEntity,
+    orgMode: FolderOrganizationMode,
+  ) {
+    val myJob = coroutineContext[Job]
+    try {
+      executeTask(initialTask, orgMode)
+    } finally {
+      if (myJob != null) {
+        activeJobs.remove(initialTask.id, myJob)
       }
     }
   }
@@ -406,17 +422,21 @@ class DownloadEngine(
     mediaType: MediaType,
     orgMode: FolderOrganizationMode,
   ): SavedFileResult {
+    val cleanUrl = url.trim()
+    if (!cleanUrl.startsWith("http://", ignoreCase = true) && !cleanUrl.startsWith("https://", ignoreCase = true)) {
+      throw ExtractorException.Permanent("Invalid download stream URL")
+    }
     val platform = PlatformType.fromId(task.platformId)
     val cookie = cookieVault.getCookie(platform)
     val referer =
-      if (url.contains("tikwm.com", ignoreCase = true)) "https://www.tikwm.com/"
+      if (cleanUrl.contains("tikwm.com", ignoreCase = true)) "https://www.tikwm.com/"
       else "https://www.tiktok.com/"
     val reqBuilder =
       Request.Builder()
-        .url(url)
+        .url(cleanUrl)
         .header("User-Agent", "Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/126.0.0.0 Safari/537.36")
         .header("Referer", referer)
-    val lowerUrl = url.lowercase()
+    val lowerUrl = cleanUrl.lowercase()
     val isTikTokCdn =
       !lowerUrl.contains("tikwm.com") &&
         (lowerUrl.contains("tiktok") ||
@@ -528,7 +548,7 @@ class DownloadEngine(
         val pct =
           if (first.totalBytes > 0) ((first.bytesDownloaded * 100f) / first.totalBytes).coerceIn(0f, 100f)
           else 0f
-        val speedMb = String.format("%.1f MB/s", first.speedBytesPerSec / (1024.0 * 1024.0))
+        val speedMb = String.format(Locale.US, "%.1f MB/s", first.speedBytesPerSec / (1024.0 * 1024.0))
         liveBus.updateBanner(
           LiveActivityBannerState(
             mode = LiveActivityMode.DOWNLOADING,
@@ -609,12 +629,6 @@ class DownloadEngine(
       } else {
         context.startService(intent)
       }
-    }
-  }
-
-  private fun stopForegroundServiceIfRunning() {
-    runCatching {
-      context.stopService(Intent(context, DownloadForegroundService::class.java))
     }
   }
 }

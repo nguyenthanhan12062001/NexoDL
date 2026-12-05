@@ -21,14 +21,18 @@ import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.rounded.Bookmark
 import androidx.compose.material.icons.rounded.DeleteOutline
 import androidx.compose.material.icons.rounded.Info
+import androidx.compose.material.icons.rounded.NewReleases
+import androidx.compose.material.icons.rounded.OpenInNew
 import androidx.compose.material.icons.rounded.Public
 import androidx.compose.material.icons.rounded.Replay
 import androidx.compose.material.icons.rounded.Settings
 import androidx.compose.material.icons.rounded.Sync
+import androidx.compose.material.icons.rounded.SystemUpdate
 import androidx.compose.material.icons.rounded.Tune
 import androidx.compose.material.icons.rounded.Verified
 import androidx.compose.material3.Button
 import androidx.compose.material3.ButtonDefaults
+import androidx.compose.material3.CircularProgressIndicator
 import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
 import androidx.compose.material3.MaterialTheme
@@ -57,6 +61,7 @@ import com.example.ui.components.StatusPillBadge
 import com.example.ui.components.formatCompactCount
 import com.example.ui.theme.NexoSpacing
 import com.example.ui.theme.NexoTheme
+import com.example.update.AppUpdateInfo
 import java.text.DateFormat
 import java.util.Date
 
@@ -71,6 +76,11 @@ fun ChannelsScreen(
   onDeleteChannel: (String) -> Unit,
   onOpenSettings: () -> Unit,
   onReplayOnboarding: () -> Unit,
+  availableUpdate: AppUpdateInfo? = null,
+  isCheckingUpdate: Boolean = false,
+  onCheckUpdatesNow: () -> Unit = {},
+  onOpenUpdateDialog: () -> Unit = {},
+  onOpenReleasesPage: () -> Unit = {},
   modifier: Modifier = Modifier,
 ) {
   val colors = NexoTheme.colors
@@ -305,7 +315,85 @@ fun ChannelsScreen(
                 color = colors.primaryGlow,
               )
             }
+            if (availableUpdate != null) {
+              Surface(
+                onClick = onOpenUpdateDialog,
+                shape = RoundedCornerShape(12.dp),
+                color = colors.primary.copy(alpha = 0.14f),
+                border = BorderStroke(1.dp, colors.primary.copy(alpha = 0.45f)),
+                modifier = Modifier.fillMaxWidth().testTag("about_update_banner"),
+              ) {
+                Row(
+                  modifier = Modifier.padding(10.dp),
+                  verticalAlignment = Alignment.CenterVertically,
+                  horizontalArrangement = Arrangement.spacedBy(10.dp),
+                ) {
+                  Icon(Icons.Rounded.NewReleases, contentDescription = null, tint = colors.primaryGlow)
+                  Column(modifier = Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(2.dp)) {
+                    Text(
+                      text = stringResource(R.string.update_banner_title, availableUpdate.latestVersion),
+                      style = MaterialTheme.typography.labelLarge,
+                      color = colors.primaryGlow,
+                    )
+                    Text(
+                      text = stringResource(R.string.update_banner_desc),
+                      style = MaterialTheme.typography.labelSmall,
+                      color = colors.textSecondary,
+                    )
+                  }
+                }
+              }
+            }
             Spacer(Modifier.height(4.dp))
+            Row(
+              modifier = Modifier.fillMaxWidth(),
+              horizontalArrangement = Arrangement.spacedBy(8.dp),
+            ) {
+              Button(
+                onClick = if (availableUpdate != null) onOpenUpdateDialog else onCheckUpdatesNow,
+                enabled = !isCheckingUpdate,
+                shape = RoundedCornerShape(12.dp),
+                colors =
+                  ButtonDefaults.buttonColors(
+                    containerColor = colors.primary.copy(alpha = 0.18f),
+                    contentColor = colors.primaryGlow,
+                  ),
+                modifier = Modifier.weight(1f).testTag("about_check_updates_btn"),
+              ) {
+                if (isCheckingUpdate) {
+                  CircularProgressIndicator(
+                    modifier = Modifier.size(16.dp),
+                    strokeWidth = 2.dp,
+                    color = colors.primaryGlow,
+                  )
+                } else {
+                  Icon(Icons.Rounded.SystemUpdate, contentDescription = null, modifier = Modifier.size(16.dp))
+                }
+                Spacer(Modifier.width(6.dp))
+                Text(
+                  text = stringResource(
+                    if (isCheckingUpdate) R.string.settings_checking_updates
+                    else R.string.settings_check_updates_now
+                  ),
+                  style = MaterialTheme.typography.labelSmall,
+                  maxLines = 1,
+                  overflow = TextOverflow.Ellipsis,
+                )
+              }
+              OutlinedButton(
+                onClick = onOpenReleasesPage,
+                shape = RoundedCornerShape(12.dp),
+                modifier = Modifier.testTag("about_releases_btn"),
+              ) {
+                Icon(Icons.Rounded.OpenInNew, contentDescription = null, modifier = Modifier.size(15.dp))
+                Spacer(Modifier.width(4.dp))
+                Text(
+                  text = stringResource(R.string.about_releases_btn),
+                  style = MaterialTheme.typography.labelSmall,
+                  maxLines = 1,
+                )
+              }
+            }
             OutlinedButton(
               onClick = onReplayOnboarding,
               shape = RoundedCornerShape(12.dp),

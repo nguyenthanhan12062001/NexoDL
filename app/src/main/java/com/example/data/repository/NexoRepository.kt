@@ -121,12 +121,19 @@ class NexoRepository(
 
   suspend fun resumeOrRetryTask(id: String) {
     val task = taskDao.getById(id) ?: return
+    val isFailedRetry = task.status == DownloadStatus.FAILED
+    val shouldClearUrls = isFailedRetry && task.sourcePageUrl.isNotBlank()
     taskDao.upsert(
       task.copy(
         status = DownloadStatus.QUEUED,
         errorKind = ErrorKind.NONE,
         errorMessage = "",
         retryCount = 0,
+        bytesDownloaded = if (isFailedRetry) 0L else task.bytesDownloaded,
+        speedBytesPerSec = 0L,
+        downloadUrlHd = if (shouldClearUrls) "" else task.downloadUrlHd,
+        downloadUrlSd = if (shouldClearUrls) "" else task.downloadUrlSd,
+        audioUrl = if (shouldClearUrls) "" else task.audioUrl,
       )
     )
   }
@@ -135,6 +142,7 @@ class NexoRepository(
   suspend fun resumeAll() = taskDao.resumeAllPausedOrWaiting()
   suspend fun retryAllFailed() = taskDao.retryAllFailed()
   suspend fun clearCompleted() = taskDao.clearCompleted()
+  suspend fun clearFailed() = taskDao.clearFailed()
   suspend fun deleteTask(id: String) = taskDao.deleteById(id)
 
   suspend fun recordDownloadedMedia(media: DownloadedMediaEntity) {
