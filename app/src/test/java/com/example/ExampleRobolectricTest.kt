@@ -17,6 +17,7 @@ import com.example.download.DownloadEngine
 import com.example.download.LiveActivityBus
 import com.example.download.MediaStorageHelper
 import com.example.extractor.CookieVault
+import com.example.extractor.DouyinExtractor
 import com.example.extractor.ExtractorException
 import com.example.extractor.ExtractorRegistry
 import com.example.extractor.MediaPost
@@ -113,9 +114,11 @@ class ExampleRobolectricTest {
   @Test
   fun tikTokExtractorAndRegistryRouteHandlesAndFuturePlatforms() {
     val tikTok = TikTokExtractor(OkHttpClient(), CookieVault(context))
+    val douyin = DouyinExtractor(OkHttpClient(), CookieVault(context))
     assertTrue(tikTok.canHandle("@anime.edits"))
     assertTrue(tikTok.canHandle("https://www.tiktok.com/@anime.edits?lang=en"))
     assertTrue(tikTok.canHandle("https://vt.tiktok.com/ZS123456/"))
+    assertFalse(tikTok.canHandle("https://v.douyin.com/iRNBho4p/"))
     assertFalse(tikTok.canHandle(""))
     assertFalse(tikTok.canHandle("https://youtube.com/@mkbhd"))
 
@@ -123,12 +126,13 @@ class ExampleRobolectricTest {
     assertEquals("anime.edits", tikTok.extractHandle("https://www.tiktok.com/@anime.edits/?is_from_webapp=1"))
     assertEquals("nexo.dl", tikTok.extractHandle("nexo.dl"))
 
-    val registry = ExtractorRegistry(listOf(tikTok))
-    assertNotNull(registry.resolveExtractor("https://www.tiktok.com/@creator/video/739001122"))
+    val registry = ExtractorRegistry(listOf(tikTok, douyin))
+    assertEquals(PlatformType.TIKTOK, registry.resolveExtractor("https://www.tiktok.com/@creator/video/739001122")?.platform)
+    assertEquals(PlatformType.DOUYIN, registry.resolveExtractor("https://v.douyin.com/iRNBho4p/")?.platform)
     assertNull(registry.resolveExtractor("https://www.youtube.com/watch?v=dQw4w9WgXcQ"))
+    assertNull(registry.detectUnsupportedPlatform("https://v.douyin.com/xyz"))
     assertEquals(PlatformType.YOUTUBE, registry.detectUnsupportedPlatform("https://www.youtube.com/watch?v=123"))
     assertEquals(PlatformType.INSTAGRAM, registry.detectUnsupportedPlatform("https://instagram.com/reel/abc"))
-    assertEquals(PlatformType.DOUYIN, registry.detectUnsupportedPlatform("https://v.douyin.com/xyz"))
     assertEquals(PlatformType.FACEBOOK, registry.detectUnsupportedPlatform("https://www.facebook.com/watch/?v=99"))
   }
 
@@ -706,6 +710,132 @@ class ExampleRobolectricTest {
     }
     val logIds = bus.logs.value.map { it.id }
     assertEquals(logIds.size, logIds.toSet().size)
+  }
+
+  @Test
+  fun douyinExtractorParsesShareLinksRenderDataAndWebViewPayloads() {
+    val douyin = DouyinExtractor(OkHttpClient(), CookieVault(context))
+    assertTrue(douyin.canHandle("https://www.douyin.com/user/MS4wLjABAAAA1234567890"))
+    assertTrue(douyin.canHandle("4.89 复制此链接，打开Douyin https://v.douyin.com/iRNBho4p/ 直接观看"))
+    assertTrue(douyin.canHandle("https://www.iesdouyin.com/share/video/739111222333/"))
+    assertTrue(douyin.canHandle("douyin:MS4wLjABAAAAxyz"))
+
+    assertEquals(
+      "https://v.douyin.com/iRNBho4p/",
+      douyin.extractDouyinUrlFromText("4.89 复制此链接 https://v.douyin.com/iRNBho4p/ 看看"),
+    )
+    assertEquals("739111222333", douyin.extractAwemeId("https://www.douyin.com/video/739111222333"))
+    assertEquals("739111222999", douyin.extractAwemeId("https://www.douyin.com/note/739111222999?modal_id=739111222999"))
+    assertEquals("MS4wLjABAAAA123", douyin.extractHandle("https://www.douyin.com/user/MS4wLjABAAAA123?from_tab_name=main"))
+    assertEquals(125_000L, douyin.parseCompactCount("12.5万"))
+    assertEquals("https://cdn.example.com/play/v.mp4", douyin.normalizeWatermarkFreeUrl("https://cdn.example.com/playwm/v.mp4"))
+
+    val webViewJson =
+      """
+      {
+        "profile": {
+          "secUid": "MS4wLjABAAAA_creator",
+          "nickname": "Douyin Creator",
+          "avatarUrl": "https://p3.douyinpic.com/avatar.jpg",
+          "followerText": "2.5W",
+          "verified": true
+        },
+        "items": [
+          {
+            "aweme_id": "74111122223333",
+            "desc": "Douyin HD Video",
+            "create_time": 1732000000,
+            "author": {"sec_uid": "MS4wLjABAAAA_creator"},
+            "video": {
+              "duration": 18500,
+              "cover": {"url_list": ["https://p3.douyinpic.com/cover.jpg"]},
+              "bit_rate": [
+                {"bit_rate": 2500000, "play_addr": {"url_list": ["https://v26.douyinvod.com/playwm/hd.mp4"]}},
+                {"bit_rate": 1000000, "play_addr": {"url_list": ["https://v26.douyinvod.com/play/sd.mp4"]}}
+              ]
+            },
+            "music": {"play_url": {"url_list": ["https://sf3.douyinstatic.com/audio.mp3"]}},
+            "statistics": {"play_count": 88000}
+          },
+          {
+            "aweme_id": "74111122224444",
+            "desc": "Douyin Photo Note",
+            "author": {"sec_uid": "MS4wLjABAAAA_creator"},
+            "images": [
+              {"url_list": ["https://p3.douyinpic.com/slide1.jpg"]},
+              {"url_list": ["https://p3.douyinpic.com/slide2.jpg"]}
+            ],
+            "statistics": {"digg_count": 1200}
+          }
+        ],
+        "domItems": [
+          {
+            "id": "74111122225555",
+            "isPhoto": false,
+            "url": "https://www.douyin.com/video/74111122225555",
+            "thumb": "https://p3.douyinpic.com/dom.jpg",
+            "title": "DOM Douyin Item",
+            "viewsText": "1.2W"
+          }
+        ]
+      }
+      """.trimIndent()
+
+    val parsed = douyin.parseWebViewPayload(webViewJson, "https://www.douyin.com/user/MS4wLjABAAAA_creator")
+    assertNotNull(parsed)
+    val profile = parsed!!.first!!
+    val posts = parsed.second
+    assertEquals(PlatformType.DOUYIN, profile.platform)
+    assertEquals(25_000L, profile.followerCount)
+    assertEquals(3, posts.size)
+    assertEquals("https://v26.douyinvod.com/play/hd.mp4", posts[0].downloadUrlHd)
+    assertEquals(18, posts[0].durationSec)
+    assertEquals(MediaType.PHOTO_SLIDE, posts[1].mediaType)
+    assertEquals(2, posts[1].slideImageUrls.size)
+    assertEquals(12_000L, posts[2].viewCount)
+  }
+
+  @Test
+  fun partialCacheSupportsRangeAppendAndAutomaticGarbageCleanup() = runTest {
+    val storage = MediaStorageHelper(context)
+    val repoWithCleanup = NexoRepository(db.savedChannelDao(), db.downloadTaskDao(), db.downloadedMediaDao(), storage)
+
+    // Write initial 5 bytes into partial cache, then append 6 more bytes (simulating HTTP 206 Range resume)
+    val partFile = storage.getPartialFile("douyin:vid100", "main")
+    storage.deletePartialFilesForTask("douyin:vid100")
+    assertFalse(partFile.exists())
+
+    val firstChunk = "HELLO".toByteArray().inputStream()
+    val offsetAfterFirst =
+      storage.writeStreamToPartialFile(firstChunk, partFile, append = false, existingOffset = 0L) {}
+    assertEquals(5L, offsetAfterFirst)
+
+    val secondChunk = "_WORLD".toByteArray().inputStream()
+    val totalAfterResume =
+      storage.writeStreamToPartialFile(secondChunk, partFile, append = true, existingOffset = offsetAfterFirst) {}
+    assertEquals(11L, totalAfterResume)
+    assertEquals("HELLO_WORLD", partFile.readText())
+
+    // Orphan cleanup keeps resumable task's .part file and removes unreferenced orphan .part files
+    val orphanPart = storage.getPartialFile("tiktok:orphan_gone", "main")
+    storage.writeStreamToPartialFile("TEMP".toByteArray().inputStream(), orphanPart, append = false, existingOffset = 0L) {}
+    assertTrue(orphanPart.exists())
+
+    storage.cleanupStaleOrOrphanedPartialFiles(resumableTaskIds = setOf("douyin:vid100"))
+    assertTrue(partFile.exists())
+    assertFalse(orphanPart.exists())
+
+    // Deleting or clearing failed task removes its temporary .part files automatically
+    repoWithCleanup.enqueuePosts(
+      posts = listOf(samplePost("vid100", "Range Test").copy(platform = PlatformType.DOUYIN)),
+      preferHd = true,
+      audioMode = AudioMode.KEEP_ORIGINAL,
+    )
+    val inserted = db.downloadTaskDao().getById("douyin:vid100")!!
+    db.downloadTaskDao().upsert(inserted.copy(status = DownloadStatus.FAILED))
+    repoWithCleanup.clearFailed()
+    assertFalse(partFile.exists())
+    assertNull(db.downloadTaskDao().getById("douyin:vid100"))
   }
 
   private fun samplePost(id: String, title: String) =

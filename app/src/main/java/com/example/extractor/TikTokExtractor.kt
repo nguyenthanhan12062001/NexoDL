@@ -34,9 +34,17 @@ class TikTokExtractor(
     val trimmed = rawInput.trim()
     if (trimmed.isBlank()) return false
     val lower = trimmed.lowercase()
+    if (
+      lower.contains("douyin.com") ||
+      lower.contains("iesdouyin.com") ||
+      lower.startsWith("douyin:") ||
+      trimmed.startsWith("MS4wLjABAAAA")
+    ) {
+      return false
+    }
     return lower.contains("tiktok.com") ||
-      (trimmed.startsWith("@") && !trimmed.contains(" ")) ||
-      (!trimmed.contains("://") && !trimmed.contains("/") && trimmed.length in 2..40 && !trimmed.contains(" "))
+      (trimmed.startsWith("@") && !trimmed.contains(" ") && !trimmed.contains(":")) ||
+      (!trimmed.contains("://") && !trimmed.contains("/") && !trimmed.contains(":") && trimmed.length in 2..40 && !trimmed.contains(" "))
   }
 
   override fun resolveProfile(
@@ -498,7 +506,7 @@ class TikTokExtractor(
     )
   }
 
-  internal fun parseWebViewPayload(
+  override fun parseWebViewPayload(
     rawJson: String,
     fallbackInput: String,
   ): Pair<ProfileSummary?, List<MediaPost>>? {

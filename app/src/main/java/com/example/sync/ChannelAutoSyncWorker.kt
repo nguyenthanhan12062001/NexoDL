@@ -31,7 +31,7 @@ object ChannelRuleFilter {
   ): List<MediaPost> {
     val accepted = mutableListOf<MediaPost>()
     for (post in posts) {
-      if (downloadedIds.contains(post.externalId)) {
+      if (downloadedIds.contains(post.externalId) || downloadedIds.contains("${post.platform.id}:${post.externalId}")) {
         onSkipLog?.invoke("Skipped duplicate: ${post.title}")
         continue
       }
@@ -132,10 +132,13 @@ class ChannelAutoSyncWorker(
       val discoveredPosts = mutableListOf<MediaPost>()
       var latestProfile = null as com.example.extractor.ProfileSummary?
 
+      val syncInput =
+        if (platform == PlatformType.DOUYIN) "douyin:${channel.channelHandle}"
+        else "@${channel.channelHandle}"
       runCatching {
         extractor
           .resolveProfile(
-            rawInput = "@${channel.channelHandle}",
+            rawInput = syncInput,
             mode = ScanMode.LATEST_30,
             startCursor = "0",
             scanDelayMs = prefs.scanDelayMs,

@@ -26,7 +26,7 @@
     <string name="action_done">Done</string>
 
     <!-- Scanner Tab -->
-    <string name="scan_input_hint">\@username, tiktok.com/\@..., or vt.tiktok.com/...</string>
+    <string name="scan_input_hint">\@username, tiktok.com/\@..., or douyin.com / v.douyin.com/...</string>
     <string name="scan_paste">Quick Paste</string>
     <string name="scan_start">Scan</string>
     <string name="scan_mode_latest_30">Latest 30</string>
@@ -42,7 +42,7 @@
     <string name="scan_downloaded_badge">Downloaded</string>
     <string name="scan_download_selected">Download %1$d Selected</string>
     <string name="scan_empty_title">Ready to Scan Profiles</string>
-    <string name="scan_empty_desc">Paste a TikTok profile URL, \@username, or share directly from TikTok. Extensible for Douyin, IG, YouTube &amp; Facebook.</string>
+    <string name="scan_empty_desc">Paste a TikTok or Douyin profile/post URL, \@username, or share directly from TikTok/Douyin. Extensible for IG, YouTube &amp; Facebook.</string>
     <string name="view_mode_grid2">2-Col Grid</string>
     <string name="view_mode_grid3">3-Col Grid</string>
     <string name="view_mode_list">List View</string>
@@ -173,7 +173,7 @@
     <string name="about_author_name">Nguyen Thanh An</string>
     <string name="about_package_label">Package ID</string>
     <string name="about_version_label">Version</string>
-    <string name="about_desc">NexoDL is a personal batch media downloader and offline media vault built with a modular Extractor architecture—starting with TikTok profile scanning, smart auto-retry, built-in player, and ready to expand to Douyin, Instagram, YouTube, and Facebook.</string>
+    <string name="about_desc">NexoDL is a personal batch media downloader and offline media vault built with a modular Extractor architecture—supporting TikTok &amp; Douyin scanning, HTTP Range resume, smart auto-retry, built-in player, and ready to expand to Instagram, YouTube, and Facebook.</string>
     <string name="about_replay_onboarding">Replay Onboarding &amp; Tour</string>
 
     <!-- Live Status, Log & Captcha -->
@@ -190,7 +190,7 @@
 
     <!-- Onboarding & Feature Discovery -->
     <string name="onb_welcome_1_title">Batch Profile Scanning</string>
-    <string name="onb_welcome_1_desc">Paste any TikTok profile or share link to stream videos page-by-page without watermarks.</string>
+    <string name="onb_welcome_1_desc">Paste any TikTok or Douyin profile/share link to stream videos page-by-page without watermarks.</string>
     <string name="onb_welcome_2_title">Resilient Auto-Retry &amp; Live Log</string>
     <string name="onb_welcome_2_desc">Smart backoff retry, auto-resume when Wi-Fi/4G returns, hidden Captcha popup, and transparent live console.</string>
     <string name="onb_welcome_3_title">Offline Vault &amp; Pro Player</string>

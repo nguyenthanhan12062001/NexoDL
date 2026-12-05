@@ -10,6 +10,7 @@ import com.example.download.DownloadEngine
 import com.example.download.LiveActivityBus
 import com.example.download.MediaStorageHelper
 import com.example.extractor.CookieVault
+import com.example.extractor.DouyinExtractor
 import com.example.extractor.ExtractorRegistry
 import com.example.extractor.TikTokExtractor
 import java.util.concurrent.TimeUnit
@@ -85,16 +86,23 @@ class NexoDlApp : Application(), ImageLoaderFactory {
         .build()
 
     database = NexoDatabase.getInstance(this)
+    storageHelper = MediaStorageHelper(this)
     repository =
       NexoRepository(
         channelDao = database.savedChannelDao(),
         taskDao = database.downloadTaskDao(),
         mediaDao = database.downloadedMediaDao(),
+        storageHelper = storageHelper,
       )
     preferences = UserPreferencesRepository(this)
     cookieVault = CookieVault(this)
-    extractorRegistry = ExtractorRegistry(listOf(TikTokExtractor(appHttpClient, cookieVault)))
-    storageHelper = MediaStorageHelper(this)
+    extractorRegistry =
+      ExtractorRegistry(
+        listOf(
+          TikTokExtractor(appHttpClient, cookieVault),
+          DouyinExtractor(appHttpClient, cookieVault),
+        )
+      )
     liveBus = LiveActivityBus()
     downloadEngine =
       DownloadEngine(
@@ -132,6 +140,15 @@ class NexoDlApp : Application(), ImageLoaderFactory {
               .header("User-Agent", TikTokExtractor.USER_AGENT)
           if (host.contains("tiktok") || host.contains("muscdn") || host.contains("byteoversea") || host.contains("ibytedtos")) {
             builder.header("Referer", "https://www.tiktok.com/")
+          } else if (
+            host.contains("douyin") ||
+            host.contains("iesdouyin") ||
+            host.contains("snssdk") ||
+            host.contains("byteimg") ||
+            host.contains("pstatp") ||
+            host.contains("zjcdn")
+          ) {
+            builder.header("Referer", "https://www.douyin.com/")
           }
           chain.proceed(builder.build())
         }

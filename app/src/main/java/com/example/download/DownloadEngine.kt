@@ -38,7 +38,9 @@ import kotlinx.coroutines.delay
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.asStateFlow
+import kotlinx.coroutines.flow.combine
 import kotlinx.coroutines.flow.first
+import kotlinx.coroutines.flow.update
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.sync.Mutex
 import kotlinx.coroutines.sync.withLock
@@ -49,6 +51,12 @@ data class CaptchaPrompt(
   val platform: PlatformType,
   val challengeUrl: String,
   val sourceLabel: String,
+)
+
+data class DownloadLiveProgress(
+  val bytesDownloaded: Long,
+  val totalBytes: Long,
+  val speedBytesPerSec: Long,
 )
 
 class DownloadEngine(
@@ -67,6 +75,9 @@ class DownloadEngine(
   private val schedulerMutex = Mutex()
   private val started = AtomicBoolean(false)
 
+  private val _liveProgress = MutableStateFlow<Map<String, DownloadLiveProgress>>(emptyMap())
+  val liveProgress: StateFlow<Map<String, DownloadLiveProgress>> = _liveProgress.asStateFlow()
+
   private val _captchaPrompt = MutableStateFlow<CaptchaPrompt?>(null)
   val captchaPrompt: StateFlow<CaptchaPrompt?> = _captchaPrompt.asStateFlow()
 
@@ -76,11 +87,39 @@ class DownloadEngine(
     if (!started.compareAndSet(false, true)) return
     registerNetworkCallback()
     scope.launch {
-      taskDao.observeAll().collect { tasks ->
-        scheduleNextWorkers(tasks)
-        updateLiveDownloadBanner(tasks)
+      runCatching {
+        val resumableIds = taskDao.getResumableTaskIds().toSet()
+        storageHelper.cleanupStaleOrOrphanedPartialFiles(resumableIds)
       }
     }
+    scope.launch {
+      taskDao.observeAll().collect { tasks ->
+        scheduleNextWorkers(tasks)
+      }
+    }
+    scope.launch {
+      combine(taskDao.observeAll(), liveProgress) { tasks, progressMap ->
+        tasks.map { t ->
+          val live = progressMap[t.id]
+          if (live != null && t.status == DownloadStatus.DOWNLOADING) {
+            t.copy(
+              bytesDownloaded = live.bytesDownloaded,
+              totalBytes = live.totalBytes,
+              speedBytesPerSec = live.speedBytesPerSec,
+            )
+          } else {
+            t
+          }
+        }
+      }.collect { merged ->
+        updateLiveDownloadBanner(merged)
+      }
+    }
+  }
+
+  fun cleanupPartialFilesForTasks(taskIds: Collection<String>) {
+    taskIds.forEach { storageHelper.deletePartialFilesForTask(it) }
+    _liveProgress.update { map -> map - taskIds.toSet() }
   }
 
   fun requestCaptchaPopup(prompt: CaptchaPrompt, onResolved: ((String) -> Unit)? = null) {
@@ -107,7 +146,10 @@ class DownloadEngine(
     }
     scope.launch {
       cookieVault.captureFromWebView(prompt.platform, url)
-      cookieVault.captureFromWebView(prompt.platform, "https://www.tiktok.com/")
+      cookieVault.captureFromWebView(prompt.platform, "https://www.${prompt.platform.baseDomain}/")
+      if (prompt.platform == PlatformType.DOUYIN) {
+        cookieVault.captureFromWebView(prompt.platform, "https://www.iesdouyin.com/")
+      }
       liveBus.log(LogLevel.SUCCESS, "Saved ${prompt.platform.displayName} session cookie after verification")
       taskDao.requeueVerifying()
       if (callback != null) {
@@ -136,7 +178,6 @@ class DownloadEngine(
       val prefs = prefsRepo.preferences.first()
       val maxConcurrent = prefs.concurrentDownloads.coerceIn(1, 3)
 
-      // Cancel jobs for tasks no longer DOWNLOADING/QUEUED or completed jobs
       activeJobs.entries.toList().forEach { (id, job) ->
         val task = tasks.firstOrNull { it.id == id }
         if (!job.isActive || task == null || task.status == DownloadStatus.PAUSED || task.status == DownloadStatus.FAILED || task.status == DownloadStatus.COMPLETED) {
@@ -189,6 +230,7 @@ class DownloadEngine(
     try {
       executeTask(initialTask, orgMode)
     } finally {
+      _liveProgress.update { it - initialTask.id }
       if (myJob != null) {
         activeJobs.remove(initialTask.id, myJob)
       }
@@ -260,6 +302,7 @@ class DownloadEngine(
                 mimeType = "image/jpeg",
                 mediaType = MediaType.PHOTO_SLIDE,
                 orgMode = orgMode,
+                partKey = "photo_${idx + 1}",
               )
               mediaDao.upsert(
                 DownloadedMediaEntity(
@@ -292,6 +335,7 @@ class DownloadEngine(
               mimeType = "audio/mpeg",
               mediaType = MediaType.AUDIO,
               orgMode = orgMode,
+              partKey = "audio",
             )
             recordSavedMedia(task, saved, MediaType.AUDIO)
           }
@@ -310,6 +354,7 @@ class DownloadEngine(
               mimeType = "video/mp4",
               mediaType = MediaType.VIDEO,
               orgMode = orgMode,
+              partKey = "main",
             )
             recordSavedMedia(task, saved, MediaType.VIDEO)
 
@@ -322,6 +367,7 @@ class DownloadEngine(
                   mimeType = "audio/mpeg",
                   mediaType = MediaType.AUDIO,
                   orgMode = orgMode,
+                  partKey = "audio",
                 )
                 recordSavedMedia(task, audioSaved, MediaType.AUDIO)
               }
@@ -329,6 +375,7 @@ class DownloadEngine(
           }
         }
 
+        storageHelper.deletePartialFilesForTask(task.id)
         val finalDone = taskDao.getById(task.id) ?: task
         taskDao.upsert(
           finalDone.copy(
@@ -369,6 +416,7 @@ class DownloadEngine(
         liveBus.log(LogLevel.WARNING, "Offline while downloading ${task.externalId}; queued for auto-resume")
         return
       } catch (e: ExtractorException.Permanent) {
+        storageHelper.deletePartialFilesForTask(task.id)
         taskDao.upsert(
           task.copy(
             status = DownloadStatus.FAILED,
@@ -421,6 +469,7 @@ class DownloadEngine(
     mimeType: String,
     mediaType: MediaType,
     orgMode: FolderOrganizationMode,
+    partKey: String = "main",
   ): SavedFileResult {
     val cleanUrl = url.trim()
     if (!cleanUrl.startsWith("http://", ignoreCase = true) && !cleanUrl.startsWith("https://", ignoreCase = true)) {
@@ -429,26 +478,75 @@ class DownloadEngine(
     val platform = PlatformType.fromId(task.platformId)
     val cookie = cookieVault.getCookie(platform)
     val referer =
-      if (cleanUrl.contains("tikwm.com", ignoreCase = true)) "https://www.tikwm.com/"
-      else "https://www.tiktok.com/"
+      when {
+        cleanUrl.contains("tikwm.com", ignoreCase = true) -> "https://www.tikwm.com/"
+        platform == PlatformType.DOUYIN -> "https://www.douyin.com/"
+        else -> "https://www.tiktok.com/"
+      }
+
+    val partFile = storageHelper.getPartialFile(task.id, partKey)
+    val existingBytes = if (partFile.exists()) partFile.length().coerceAtLeast(0L) else 0L
+
     val reqBuilder =
       Request.Builder()
         .url(cleanUrl)
-        .header("User-Agent", "Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/126.0.0.0 Safari/537.36")
+        .header("User-Agent", USER_AGENT)
         .header("Referer", referer)
+    if (existingBytes > 0L) {
+      reqBuilder.header("Range", "bytes=$existingBytes-")
+    }
+
     val lowerUrl = cleanUrl.lowercase()
-    val isTikTokCdn =
-      !lowerUrl.contains("tikwm.com") &&
-        (lowerUrl.contains("tiktok") ||
-          lowerUrl.contains("byteoversea") ||
-          lowerUrl.contains("muscdn") ||
-          lowerUrl.contains("ibytedtos"))
-    if (cookie.isNotBlank() && isTikTokCdn) {
+    val shouldAttachCookie =
+      when (platform) {
+        PlatformType.DOUYIN ->
+          lowerUrl.contains("douyin") ||
+            lowerUrl.contains("iesdouyin") ||
+            lowerUrl.contains("bytedance") ||
+            lowerUrl.contains("bytecdn") ||
+            lowerUrl.contains("snssdk") ||
+            lowerUrl.contains("amemv") ||
+            lowerUrl.contains("zjcdn") ||
+            lowerUrl.contains("pstatp")
+        PlatformType.TIKTOK ->
+          !lowerUrl.contains("tikwm.com") &&
+            (lowerUrl.contains("tiktok") ||
+              lowerUrl.contains("byteoversea") ||
+              lowerUrl.contains("muscdn") ||
+              lowerUrl.contains("ibytedtos"))
+        else -> false
+      }
+    if (cookie.isNotBlank() && shouldAttachCookie) {
       reqBuilder.header("Cookie", cookie)
     }
 
+    val call = client.newCall(reqBuilder.build())
+    val cancelHandle = coroutineContext[Job]?.invokeOnCompletion { cause ->
+      if (cause != null) call.cancel()
+    }
+
     try {
-      client.newCall(reqBuilder.build()).execute().use { response ->
+      call.execute().use { response ->
+        if (response.code == 416) {
+          val totalFromHeader = parseContentRangeTotal(response.header("Content-Range"))
+          if (totalFromHeader != null && totalFromHeader > 0L && existingBytes == totalFromHeader && partFile.exists()) {
+            _liveProgress.update {
+              it + (task.id to DownloadLiveProgress(existingBytes, totalFromHeader, 0L))
+            }
+            taskDao.updateProgress(task.id, existingBytes, totalFromHeader, 0L)
+            return storageHelper.commitPartialFileToMediaStore(
+              partFile = partFile,
+              fileName = fileName,
+              mimeType = mimeType,
+              mediaType = mediaType,
+              channelHandle = task.channelHandle,
+              orgMode = orgMode,
+            )
+          }
+          runCatching { partFile.delete() }
+          throw ExtractorException.Retryable("Partial range mismatch (HTTP 416), restarting download…")
+        }
+
         if (response.code == 403) {
           throw ExtractorException.Retryable("Stream URL expired or blocked (HTTP 403), refreshing link…")
         }
@@ -458,38 +556,72 @@ class DownloadEngine(
         if (!response.isSuccessful) {
           throw ExtractorException.Retryable("HTTP ${response.code}")
         }
+
         val body = response.body ?: throw ExtractorException.Retryable("Empty response body")
         val contentLength = body.contentLength().coerceAtLeast(0L)
-        val startNs = System.nanoTime()
-        var lastDbUpdateMs = 0L
+        val isPartial = response.code == 206 && existingBytes > 0L
+        val startOffset = if (isPartial) existingBytes else 0L
+        val totalBytes =
+          if (isPartial) {
+            parseContentRangeTotal(response.header("Content-Range"))
+              ?: (if (contentLength > 0L) existingBytes + contentLength else 0L)
+          } else {
+            contentLength
+          }
 
-        return storageHelper.saveStreamToMediaStore(
+        if (isPartial) {
+          liveBus.log(LogLevel.INFO, "Resuming ${task.externalId} via HTTP Range from ${existingBytes / 1024} KB")
+        }
+
+        val startNs = System.nanoTime()
+        var lastUiUpdateMs = 0L
+        var lastDbUpdateMs = 0L
+        val dbWriteInFlight = AtomicBoolean(false)
+
+        storageHelper.writeStreamToPartialFile(
           inputStream = body.byteStream(),
+          partFile = partFile,
+          append = isPartial,
+          existingOffset = startOffset,
+        ) { currentTotalBytes ->
+          val nowMs = System.currentTimeMillis()
+          val isDone = totalBytes > 0L && currentTotalBytes >= totalBytes
+          val shouldUpdateUi = nowMs - lastUiUpdateMs >= 250L || isDone
+          val shouldPersistDb = nowMs - lastDbUpdateMs >= 2000L || isDone
+
+          if (shouldUpdateUi || shouldPersistDb) {
+            val elapsedSec = ((System.nanoTime() - startNs) / 1_000_000_000.0).coerceAtLeast(0.1)
+            val sessionBytes = (currentTotalBytes - startOffset).coerceAtLeast(0L)
+            val speed = (sessionBytes / elapsedSec).toLong()
+            val resolvedTotal = if (totalBytes > 0L) totalBytes else currentTotalBytes
+
+            if (shouldUpdateUi) {
+              lastUiUpdateMs = nowMs
+              _liveProgress.update {
+                it + (task.id to DownloadLiveProgress(currentTotalBytes, resolvedTotal, speed))
+              }
+            }
+            if (shouldPersistDb && (isDone || dbWriteInFlight.compareAndSet(false, true))) {
+              lastDbUpdateMs = nowMs
+              scope.launch {
+                try {
+                  taskDao.updateProgress(task.id, currentTotalBytes, resolvedTotal, speed)
+                } finally {
+                  dbWriteInFlight.set(false)
+                }
+              }
+            }
+          }
+        }
+
+        return storageHelper.commitPartialFileToMediaStore(
+          partFile = partFile,
           fileName = fileName,
           mimeType = mimeType,
           mediaType = mediaType,
           channelHandle = task.channelHandle,
           orgMode = orgMode,
-        ) { downloadedBytes ->
-          val nowMs = System.currentTimeMillis()
-          if (nowMs - lastDbUpdateMs >= 350L || (contentLength > 0 && downloadedBytes >= contentLength)) {
-            lastDbUpdateMs = nowMs
-            val elapsedSec = ((System.nanoTime() - startNs) / 1_000_000_000.0).coerceAtLeast(0.1)
-            val speed = (downloadedBytes / elapsedSec).toLong()
-            scope.launch {
-              val current = taskDao.getById(task.id)
-              if (current != null && current.status == DownloadStatus.DOWNLOADING) {
-                taskDao.upsert(
-                  current.copy(
-                    bytesDownloaded = downloadedBytes,
-                    totalBytes = if (contentLength > 0) contentLength else downloadedBytes,
-                    speedBytesPerSec = speed,
-                  )
-                )
-              }
-            }
-          }
-        }
+        )
       }
     } catch (e: ExtractorException) {
       throw e
@@ -503,7 +635,16 @@ class DownloadEngine(
         throw ExtractorException.Permanent("Device storage full")
       }
       throw ExtractorException.Retryable("Stream error: $msg")
+    } finally {
+      cancelHandle?.dispose()
     }
+  }
+
+  private fun parseContentRangeTotal(header: String?): Long? {
+    if (header.isNullOrBlank()) return null
+    val slashPart = header.substringAfter('/', "").trim()
+    if (slashPart.isBlank() || slashPart == "*") return null
+    return slashPart.toLongOrNull()
   }
 
   private suspend fun recordSavedMedia(
@@ -630,5 +771,10 @@ class DownloadEngine(
         context.startService(intent)
       }
     }
+  }
+
+  private companion object {
+    const val USER_AGENT =
+      "Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/126.0.0.0 Safari/537.36"
   }
 }

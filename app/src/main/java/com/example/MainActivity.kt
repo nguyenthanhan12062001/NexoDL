@@ -152,7 +152,7 @@ private fun NexoRootContent(viewModel: NexoViewModel) {
   val downloadSortOrder by viewModel.downloadSortOrder.collectAsStateWithLifecycle()
   val downloadedMedia by viewModel.downloadedMedia.collectAsStateWithLifecycle()
   val savedChannels by viewModel.savedChannels.collectAsStateWithLifecycle()
-  val downloadedTikTokIds by viewModel.downloadedTikTokIds.collectAsStateWithLifecycle()
+  val downloadedMediaKeys by viewModel.downloadedMediaKeys.collectAsStateWithLifecycle()
   val liveBanner by viewModel.liveBanner.collectAsStateWithLifecycle()
   val liveLogs by viewModel.liveLogs.collectAsStateWithLifecycle()
   val captchaPrompt by viewModel.captchaPrompt.collectAsStateWithLifecycle()
@@ -292,7 +292,7 @@ private fun NexoRootContent(viewModel: NexoViewModel) {
             ScannerScreen(
               state = scannerState,
               viewMode = prefs.viewLayoutMode,
-              downloadedIds = downloadedTikTokIds,
+              downloadedIds = downloadedMediaKeys,
               isChannelSaved = currentChannelSaved,
               clipboardSuggestion = clipboardSuggestion,
               onAcceptClipboard = { viewModel.acceptClipboardSuggestion(autoScan = true) },

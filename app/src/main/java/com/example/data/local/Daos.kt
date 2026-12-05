@@ -50,6 +50,22 @@ interface DownloadTaskDao {
   @Update
   suspend fun updateAll(tasks: List<DownloadTaskEntity>)
 
+  @Query(
+    "UPDATE download_tasks SET bytesDownloaded = :bytesDownloaded, totalBytes = :totalBytes, speedBytesPerSec = :speedBytesPerSec WHERE id = :id AND status = 'DOWNLOADING'"
+  )
+  suspend fun updateProgress(
+    id: String,
+    bytesDownloaded: Long,
+    totalBytes: Long,
+    speedBytesPerSec: Long,
+  )
+
+  @Query("SELECT id FROM download_tasks WHERE status = :status")
+  suspend fun getIdsByStatus(status: DownloadStatus): List<String>
+
+  @Query("SELECT id FROM download_tasks WHERE status NOT IN ('COMPLETED', 'FAILED')")
+  suspend fun getResumableTaskIds(): List<String>
+
   @Query("UPDATE download_tasks SET status = 'PAUSED' WHERE status IN ('QUEUED', 'DOWNLOADING', 'WAITING_NETWORK')")
   suspend fun pauseAllActive()
 
@@ -57,7 +73,7 @@ interface DownloadTaskDao {
   suspend fun resumeAllPausedOrWaiting()
 
   @Query(
-    "UPDATE download_tasks SET status = 'QUEUED', errorKind = 'NONE', errorMessage = '', retryCount = 0, bytesDownloaded = 0, speedBytesPerSec = 0, downloadUrlHd = CASE WHEN sourcePageUrl != '' THEN '' ELSE downloadUrlHd END, downloadUrlSd = CASE WHEN sourcePageUrl != '' THEN '' ELSE downloadUrlSd END, audioUrl = CASE WHEN sourcePageUrl != '' THEN '' ELSE audioUrl END WHERE status = 'FAILED'"
+    "UPDATE download_tasks SET status = 'QUEUED', errorKind = 'NONE', errorMessage = '', retryCount = 0, speedBytesPerSec = 0, downloadUrlHd = CASE WHEN sourcePageUrl != '' THEN '' ELSE downloadUrlHd END, downloadUrlSd = CASE WHEN sourcePageUrl != '' THEN '' ELSE downloadUrlSd END, audioUrl = CASE WHEN sourcePageUrl != '' THEN '' ELSE audioUrl END WHERE status = 'FAILED'"
   )
   suspend fun retryAllFailed()
 
@@ -86,6 +102,9 @@ interface DownloadedMediaDao {
 
   @Query("SELECT externalId FROM downloaded_media WHERE platformId = :platformId")
   fun observeDownloadedExternalIds(platformId: String): Flow<List<String>>
+
+  @Query("SELECT DISTINCT (platformId || ':' || externalId) FROM downloaded_media")
+  fun observeAllDownloadedKeys(): Flow<List<String>>
 
   @Query("SELECT * FROM downloaded_media WHERE id = :id LIMIT 1")
   suspend fun getById(id: String): DownloadedMediaEntity?

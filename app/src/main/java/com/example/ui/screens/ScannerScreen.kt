@@ -453,7 +453,7 @@ fun ScannerScreen(
               VideoListRow(
                 post = post,
                 isSelected = state.selectedIds.contains(post.externalId),
-                isDownloaded = downloadedIds.contains(post.externalId),
+                isDownloaded = downloadedIds.contains("${post.platform.id}:${post.externalId}") || downloadedIds.contains(post.externalId),
                 onToggle = { onToggleSelect(post.externalId) },
               )
             }
@@ -498,7 +498,7 @@ fun ScannerScreen(
                 post = post,
                 compact = cols == 3,
                 isSelected = state.selectedIds.contains(post.externalId),
-                isDownloaded = downloadedIds.contains(post.externalId),
+                isDownloaded = downloadedIds.contains("${post.platform.id}:${post.externalId}") || downloadedIds.contains(post.externalId),
                 onToggle = { onToggleSelect(post.externalId) },
               )
             }

@@ -152,7 +152,26 @@ class NexoViewModel(
     prefsRepo.preferences.stateIn(viewModelScope, SharingStarted.Eagerly, AppPreferences())
 
   val downloadTasks: StateFlow<List<DownloadTaskEntity>> =
-    repository.downloadTasks.stateIn(viewModelScope, SharingStarted.WhileSubscribed(5000), emptyList())
+    repository.downloadTasks
+      .combine(downloadEngine.liveProgress) { tasks, progressMap ->
+        if (progressMap.isEmpty()) {
+          tasks
+        } else {
+          tasks.map { task ->
+            val live = progressMap[task.id]
+            if (live != null && task.status == DownloadStatus.DOWNLOADING) {
+              task.copy(
+                bytesDownloaded = live.bytesDownloaded,
+                totalBytes = live.totalBytes,
+                speedBytesPerSec = live.speedBytesPerSec,
+              )
+            } else {
+              task
+            }
+          }
+        }
+      }
+      .stateIn(viewModelScope, SharingStarted.WhileSubscribed(5000), emptyList())
 
   val downloadedMedia: StateFlow<List<DownloadedMediaEntity>> =
     repository.downloadedMedia.stateIn(viewModelScope, SharingStarted.WhileSubscribed(5000), emptyList())
@@ -160,8 +179,8 @@ class NexoViewModel(
   val savedChannels: StateFlow<List<SavedChannelEntity>> =
     repository.savedChannels.stateIn(viewModelScope, SharingStarted.WhileSubscribed(5000), emptyList())
 
-  val downloadedTikTokIds: StateFlow<Set<String>> =
-    repository.observeDownloadedIds(PlatformType.TIKTOK)
+  val downloadedMediaKeys: StateFlow<Set<String>> =
+    repository.observeAllDownloadedKeys()
       .combine(MutableStateFlow(Unit)) { list, _ -> list.toSet() }
       .stateIn(viewModelScope, SharingStarted.WhileSubscribed(5000), emptySet())
 
@@ -281,7 +300,7 @@ class NexoViewModel(
 
     val unsupported = extractorRegistry.detectUnsupportedPlatform(rawInput)
     if (unsupported != null) {
-      val msg = "${unsupported.displayName} extractor is registered for upcoming expansion (TikTok active now)."
+      val msg = "${unsupported.displayName} extractor is registered for upcoming expansion (TikTok & Douyin active now)."
       _scannerState.update { it.copy(errorMessage = msg) }
       liveBus.log(LogLevel.WARNING, msg)
       return
@@ -289,7 +308,7 @@ class NexoViewModel(
 
     val extractor = extractorRegistry.resolveExtractor(rawInput)
     if (extractor == null) {
-      val msg = "Unrecognized profile/link format. Enter @username or a tiktok.com URL."
+      val msg = "Unrecognized profile/link format. Enter @username, a tiktok.com URL, or a douyin.com URL."
       _scannerState.update { it.copy(errorMessage = msg) }
       liveBus.log(LogLevel.ERROR, msg)
       return
@@ -317,7 +336,7 @@ class NexoViewModel(
       viewModelScope.launch {
         val prefs = prefsRepo.preferences.first()
         var currentProfile: ProfileSummary? = _scannerState.value.profile
-        val existingIds = downloadedTikTokIds.value
+        val existingIds = downloadedMediaKeys.value
         var savedChannelRules: SavedChannelEntity? = null
 
         extractor
@@ -433,11 +452,7 @@ class NexoViewModel(
                   )
                 ) { extractedJson ->
                   val parsed =
-                    if (extractor is com.example.extractor.TikTokExtractor) {
-                      extractor.parseWebViewPayload(extractedJson, currentProfile?.handle ?: rawInput)
-                    } else {
-                      null
-                    }
+                    extractor.parseWebViewPayload(extractedJson, currentProfile?.handle ?: rawInput)
                   val extractedProfile = parsed?.first
                   val extractedPosts = parsed?.second.orEmpty()
                   if (extractedPosts.isNotEmpty()) {
@@ -472,7 +487,7 @@ class NexoViewModel(
                       liveBus.clearBanner()
                       liveBus.log(
                         LogLevel.SUCCESS,
-                        "Imported ${extractedPosts.size} video(s) from TikTok WebView into scan list",
+                        "Imported ${extractedPosts.size} video(s) from ${extractor.platform.displayName} WebView into scan list",
                       )
                       if (autoApplyChannelRules && savedChannelRules?.autoDownloadNew == true && filteredByRules.isNotEmpty()) {
                         repository.enqueuePosts(
@@ -562,19 +577,23 @@ class NexoViewModel(
   }
 
   fun skipAlreadyDownloaded() {
-    val downloaded = downloadedTikTokIds.value
+    val downloaded = downloadedMediaKeys.value
     _scannerState.update { state ->
-      val remaining = state.videos.filterNot { downloaded.contains(it.externalId) }.map { it.externalId }.toSet()
+      val remaining =
+        state.videos
+          .filterNot { downloaded.contains("${it.platform.id}:${it.externalId}") }
+          .map { it.externalId }
+          .toSet()
       state.copy(selectedIds = remaining)
     }
   }
 
   fun selectLatest30New() {
-    val downloaded = downloadedTikTokIds.value
+    val downloaded = downloadedMediaKeys.value
     _scannerState.update { state ->
       val top30 =
         state.videos
-          .filterNot { downloaded.contains(it.externalId) }
+          .filterNot { downloaded.contains("${it.platform.id}:${it.externalId}") }
           .take(30)
           .map { it.externalId }
           .toSet()
@@ -605,9 +624,12 @@ class NexoViewModel(
           ?: if (prefs.saveAudioMp3) AudioMode.VIDEO_PLUS_MP3 else AudioMode.KEEP_ORIGINAL
 
       val candidatePosts = if (prefs.skipDuplicates) {
-        val downloaded = downloadedTikTokIds.value
-        val existingTasks = downloadTasks.value.map { it.externalId }.toSet()
-        selected.filterNot { downloaded.contains(it.externalId) || existingTasks.contains(it.externalId) }
+        val downloaded = downloadedMediaKeys.value
+        val existingTaskIds = downloadTasks.value.map { it.id }.toSet()
+        selected.filterNot {
+          val key = "${it.platform.id}:${it.externalId}"
+          downloaded.contains(key) || existingTaskIds.contains(key)
+        }
       } else {
         selected
       }
@@ -632,8 +654,11 @@ class NexoViewModel(
 
   fun checkNewForChannel(channel: SavedChannelEntity) {
     _activeTab.value = MainTab.SCAN
+    val targetInput =
+      if (channel.platformId == PlatformType.DOUYIN.id) "douyin:${channel.channelHandle}"
+      else "@${channel.channelHandle}"
     startScan(
-      inputOverride = "@${channel.channelHandle}",
+      inputOverride = targetInput,
       modeOverride = ScanMode.LATEST_30,
       autoApplyChannelRules = true,
     )
@@ -700,18 +725,27 @@ class NexoViewModel(
   }
 
   fun clearCompletedTasks() {
-    viewModelScope.launch { repository.clearCompleted() }
+    viewModelScope.launch {
+      val ids = downloadTasks.value.filter { it.status == DownloadStatus.COMPLETED }.map { it.id }
+      downloadEngine.cleanupPartialFilesForTasks(ids)
+      repository.clearCompleted()
+    }
   }
 
   fun clearFailedTasks() {
     viewModelScope.launch {
+      val ids = downloadTasks.value.filter { it.status == DownloadStatus.FAILED }.map { it.id }
+      downloadEngine.cleanupPartialFilesForTasks(ids)
       repository.clearFailed()
       liveBus.clearBanner()
     }
   }
 
   fun deleteTask(id: String) {
-    viewModelScope.launch { repository.deleteTask(id) }
+    viewModelScope.launch {
+      downloadEngine.cleanupPartialFilesForTasks(listOf(id))
+      repository.deleteTask(id)
+    }
   }
 
   // Captcha

@@ -48,6 +48,11 @@
                 <data android:scheme="https" android:host="vt.tiktok.com" />
                 <data android:scheme="https" android:host="vm.tiktok.com" />
                 <data android:scheme="https" android:host="m.tiktok.com" />
+                <data android:scheme="https" android:host="www.douyin.com" />
+                <data android:scheme="https" android:host="douyin.com" />
+                <data android:scheme="https" android:host="v.douyin.com" />
+                <data android:scheme="https" android:host="www.iesdouyin.com" />
+                <data android:scheme="https" android:host="iesdouyin.com" />
             </intent-filter>
         </activity>
 

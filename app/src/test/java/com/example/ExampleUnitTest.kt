@@ -11,8 +11,8 @@ class ExampleUnitTest {
   @Test
   fun buildConfigMatchesVersionManifest() {
     assertEquals("com.an.nexo.download", BuildConfig.APPLICATION_ID)
-    assertEquals("1.0.2", BuildConfig.VERSION_NAME)
-    assertEquals(4, BuildConfig.VERSION_CODE)
+    assertEquals("1.0.3", BuildConfig.VERSION_NAME)
+    assertEquals(5, BuildConfig.VERSION_CODE)
     assertEquals("stable", BuildConfig.APP_CHANNEL)
     assertEquals(1, BuildConfig.MIN_SUPPORTED_VERSION_CODE)
   }
@@ -20,8 +20,9 @@ class ExampleUnitTest {
   @Test
   fun platformRegistryDefinesCurrentAndExtensiblePlatforms() {
     assertEquals(PlatformType.TIKTOK, PlatformType.fromId("tiktok"))
+    assertEquals(PlatformType.DOUYIN, PlatformType.fromId("douyin"))
     assertTrue(PlatformType.TIKTOK.isSupported)
-    assertFalse(PlatformType.DOUYIN.isSupported)
+    assertTrue(PlatformType.DOUYIN.isSupported)
     assertFalse(PlatformType.INSTAGRAM.isSupported)
     assertFalse(PlatformType.YOUTUBE.isSupported)
     assertFalse(PlatformType.FACEBOOK.isSupported)

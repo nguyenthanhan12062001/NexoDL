@@ -8,6 +8,7 @@ import com.example.data.local.DownloadedMediaDao
 import com.example.data.local.DownloadedMediaEntity
 import com.example.data.local.SavedChannelDao
 import com.example.data.local.SavedChannelEntity
+import com.example.download.MediaStorageHelper
 import com.example.extractor.ErrorKind
 import com.example.extractor.MediaPost
 import com.example.extractor.PlatformType
@@ -18,6 +19,7 @@ class NexoRepository(
   private val channelDao: SavedChannelDao,
   private val taskDao: DownloadTaskDao,
   private val mediaDao: DownloadedMediaDao,
+  private val storageHelper: MediaStorageHelper? = null,
 ) {
   val savedChannels: Flow<List<SavedChannelEntity>> = channelDao.observeAll()
   val downloadTasks: Flow<List<DownloadTaskEntity>> = taskDao.observeAll()
@@ -25,6 +27,9 @@ class NexoRepository(
 
   fun observeDownloadedIds(platform: PlatformType): Flow<List<String>> =
     mediaDao.observeDownloadedExternalIds(platform.id)
+
+  fun observeAllDownloadedKeys(): Flow<List<String>> =
+    mediaDao.observeAllDownloadedKeys()
 
   fun observeChannel(platform: PlatformType, handle: String): Flow<SavedChannelEntity?> =
     channelDao.observeById("${platform.id}:$handle")
@@ -129,7 +134,6 @@ class NexoRepository(
         errorKind = ErrorKind.NONE,
         errorMessage = "",
         retryCount = 0,
-        bytesDownloaded = if (isFailedRetry) 0L else task.bytesDownloaded,
         speedBytesPerSec = 0L,
         downloadUrlHd = if (shouldClearUrls) "" else task.downloadUrlHd,
         downloadUrlSd = if (shouldClearUrls) "" else task.downloadUrlSd,
@@ -141,9 +145,23 @@ class NexoRepository(
   suspend fun pauseAll() = taskDao.pauseAllActive()
   suspend fun resumeAll() = taskDao.resumeAllPausedOrWaiting()
   suspend fun retryAllFailed() = taskDao.retryAllFailed()
-  suspend fun clearCompleted() = taskDao.clearCompleted()
-  suspend fun clearFailed() = taskDao.clearFailed()
-  suspend fun deleteTask(id: String) = taskDao.deleteById(id)
+
+  suspend fun clearCompleted() {
+    val completedIds = taskDao.getIdsByStatus(DownloadStatus.COMPLETED)
+    completedIds.forEach { storageHelper?.deletePartialFilesForTask(it) }
+    taskDao.clearCompleted()
+  }
+
+  suspend fun clearFailed() {
+    val failedIds = taskDao.getIdsByStatus(DownloadStatus.FAILED)
+    failedIds.forEach { storageHelper?.deletePartialFilesForTask(it) }
+    taskDao.clearFailed()
+  }
+
+  suspend fun deleteTask(id: String) {
+    storageHelper?.deletePartialFilesForTask(id)
+    taskDao.deleteById(id)
+  }
 
   suspend fun recordDownloadedMedia(media: DownloadedMediaEntity) {
     mediaDao.upsert(media)

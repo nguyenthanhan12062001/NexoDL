@@ -26,7 +26,7 @@
     <string name="action_done">Selesai</string>
 
     <!-- Scanner Tab -->
-    <string name="scan_input_hint">\@username, tiktok.com/\@..., atau vt.tiktok.com/...</string>
+    <string name="scan_input_hint">\@username, tiktok.com/\@..., atau douyin.com / v.douyin.com/...</string>
     <string name="scan_paste">Tempel Cepat</string>
     <string name="scan_start">Pindai</string>
     <string name="scan_mode_latest_30">30 Terbaru</string>
@@ -42,7 +42,7 @@
     <string name="scan_downloaded_badge">Terunduh</string>
     <string name="scan_download_selected">Unduh %1$d Terpilih</string>
     <string name="scan_empty_title">Siap Memindai Profil</string>
-    <string name="scan_empty_desc">Tempel URL profil TikTok, \@username, atau bagikan langsung dari TikTok. Siap diperluas untuk Douyin, IG, YouTube &amp; Facebook.</string>
+    <string name="scan_empty_desc">Tempel URL profil/post TikTok atau Douyin, \@username, atau bagikan langsung dari TikTok/Douyin. Siap diperluas untuk IG, YouTube &amp; Facebook.</string>
     <string name="view_mode_grid2">Grid 2 Kolom</string>
     <string name="view_mode_grid3">Grid 3 Kolom</string>
     <string name="view_mode_list">Tampilan Daftar</string>
@@ -173,7 +173,7 @@
     <string name="about_author_name">Nguyen Thanh An</string>
     <string name="about_package_label">ID Paket</string>
     <string name="about_version_label">Versi</string>
-    <string name="about_desc">NexoDL adalah pengunduh media massal pribadi dan brankas media offline dengan arsitektur Extractor modular—dimulai dari pemindaian profil TikTok, coba ulang otomatis cerdas, pemutar bawaan, dan siap berkembang ke Douyin, Instagram, YouTube, serta Facebook.</string>
+    <string name="about_desc">NexoDL adalah pengunduh media massal pribadi dan brankas media offline dengan arsitektur Extractor modular—mendukung TikTok &amp; Douyin, lanjut HTTP Range, coba ulang cerdas, pemutar bawaan, dan siap berkembang ke Instagram, YouTube, serta Facebook.</string>
     <string name="about_replay_onboarding">Ulangi Pengenalan &amp; Tur</string>
 
     <!-- Live Status, Log & Captcha -->
@@ -190,7 +190,7 @@
 
     <!-- Onboarding & Feature Discovery -->
     <string name="onb_welcome_1_title">Pindai Profil Massal</string>
-    <string name="onb_welcome_1_desc">Tempel tautan profil atau bagikan dari TikTok untuk memuat video halaman demi halaman tanpa watermark.</string>
+    <string name="onb_welcome_1_desc">Tempel tautan profil atau bagikan dari TikTok &amp; Douyin untuk memuat video halaman demi halaman tanpa watermark.</string>
     <string name="onb_welcome_2_title">Coba Ulang Tangguh &amp; Log Langsung</string>
     <string name="onb_welcome_2_desc">Coba ulang backoff cerdas, lanjut otomatis saat Wi-Fi/4G kembali, popup Captcha tersembunyi, dan konsol langsung.</string>
     <string name="onb_welcome_3_title">Brankas Offline &amp; Pemutar Pro</string>

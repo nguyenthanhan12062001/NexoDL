@@ -59,6 +59,7 @@ import androidx.compose.ui.window.Dialog
 import androidx.compose.ui.window.DialogProperties
 import com.example.R
 import com.example.download.CaptchaPrompt
+import com.example.extractor.PlatformType
 import com.example.extractor.TikTokExtractor
 import com.example.ui.theme.NexoSpacing
 import com.example.ui.theme.NexoTheme
@@ -79,7 +80,9 @@ fun CaptchaVerificationDialog(
 ) {
   if (prompt == null) return
   val colors = NexoTheme.colors
-  val safeInitialUrl = remember(prompt.challengeUrl) { normalizeHttpUrl(prompt.challengeUrl) }
+  val safeInitialUrl = remember(prompt.challengeUrl, prompt.platform) {
+    normalizeHttpUrl(prompt.challengeUrl, prompt.platform)
+  }
   var currentUrl by remember(safeInitialUrl) { mutableStateOf(safeInitialUrl) }
   var webError by remember(safeInitialUrl) { mutableStateOf<String?>(null) }
   var webViewRef by remember { mutableStateOf<WebView?>(null) }
@@ -408,12 +411,12 @@ fun CaptchaVerificationDialog(
   }
 }
 
-private fun normalizeHttpUrl(raw: String): String {
+private fun normalizeHttpUrl(raw: String, platform: PlatformType): String {
   val trimmed = raw.trim()
   return when {
     trimmed.startsWith("https://") -> trimmed
     trimmed.startsWith("http://") -> "https://" + trimmed.removePrefix("http://")
-    trimmed.isBlank() -> "https://www.tiktok.com/"
+    trimmed.isBlank() -> "https://www.${platform.baseDomain}/"
     else -> "https://$trimmed"
   }
 }
@@ -426,25 +429,82 @@ private val INSTALL_EXTRACTOR_JS =
     window.__nexoCapturedItems = window.__nexoCapturedItems || {};
     window.__nexoCapturedProfile = window.__nexoCapturedProfile || null;
 
+    function isCaptureApiUrl(u) {
+      if (!u) return false;
+      return (
+        u.indexOf('/api/post/item_list') >= 0 ||
+        u.indexOf('/api/user/detail') >= 0 ||
+        u.indexOf('/api/item/detail') >= 0 ||
+        u.indexOf('/api/recommend/item_list') >= 0 ||
+        u.indexOf('/aweme/v1/web/aweme/post') >= 0 ||
+        u.indexOf('/aweme/v1/web/aweme/detail') >= 0 ||
+        u.indexOf('/aweme/v1/web/aweme/related') >= 0 ||
+        u.indexOf('/aweme/v1/web/user/profile') >= 0 ||
+        u.indexOf('/web/api/v2/aweme/') >= 0
+      );
+    }
+
+    function captureProfileCandidate(obj) {
+      if (!obj || typeof obj !== 'object') return;
+      if (obj.userInfo && obj.userInfo.user) {
+        window.__nexoCapturedProfile = obj.userInfo;
+        return;
+      }
+      if (obj.user && (obj.user.sec_uid || obj.user.unique_id || obj.user.uniqueId || obj.user.nickname)) {
+        window.__nexoCapturedProfile = obj;
+        return;
+      }
+      if (obj.sec_uid && (obj.nickname || obj.unique_id || obj.short_id)) {
+        window.__nexoCapturedProfile = { user: obj };
+      }
+    }
+
+    function captureAwemeObject(it) {
+      if (!it || typeof it !== 'object') return;
+      var id = it.id || it.aweme_id || it.awemeId;
+      if (id && (it.video || it.images || it.imagePost || it.desc !== undefined)) {
+        window.__nexoCapturedItems[String(id)] = it;
+      }
+    }
+
     function ingestJson(data, url) {
       try {
         if (!data || typeof data !== 'object') return;
-        if (data.userInfo && data.userInfo.user) {
-          window.__nexoCapturedProfile = data.userInfo;
-        }
-        var arr = data.itemList || data.items || (data.aweme_list) || null;
+        captureProfileCandidate(data);
+        var arr = data.itemList || data.items || data.aweme_list || data.awemeList || null;
         if (Array.isArray(arr)) {
           for (var i = 0; i < arr.length; i++) {
-            var it = arr[i];
-            var id = it && (it.id || it.aweme_id);
-            if (id) window.__nexoCapturedItems[String(id)] = it;
+            captureAwemeObject(arr[i]);
           }
         }
-        if (data.itemInfo && data.itemInfo.itemStruct && data.itemInfo.itemStruct.id) {
-          var single = data.itemInfo.itemStruct;
-          window.__nexoCapturedItems[String(single.id)] = single;
+        if (data.itemInfo && data.itemInfo.itemStruct) {
+          captureAwemeObject(data.itemInfo.itemStruct);
+        }
+        if (data.aweme_detail) {
+          captureAwemeObject(data.aweme_detail);
+        }
+        if (data.awemeDetail) {
+          captureAwemeObject(data.awemeDetail);
         }
       } catch (e) {}
+    }
+
+    function walkRenderData(node, depth) {
+      if (!node || typeof node !== 'object' || depth > 5) return;
+      captureProfileCandidate(node);
+      captureAwemeObject(node);
+      if (Array.isArray(node.awemeList)) ingestJson({ awemeList: node.awemeList }, '');
+      if (Array.isArray(node.aweme_list)) ingestJson({ aweme_list: node.aweme_list }, '');
+      if (node.awemeDetail) captureAwemeObject(node.awemeDetail);
+      if (node.aweme_detail) captureAwemeObject(node.aweme_detail);
+      if (node.post && Array.isArray(node.post.data)) ingestJson({ aweme_list: node.post.data }, '');
+      var keys = Object.keys(node);
+      for (var i = 0; i < keys.length; i++) {
+        var child = node[keys[i]];
+        if (child && typeof child === 'object') {
+          walkRenderData(child, depth + 1);
+        }
+      }
     }
 
     try {
@@ -455,7 +515,7 @@ private val INSTALL_EXTRACTOR_JS =
           var urlStr = typeof urlArg === 'string' ? urlArg : (urlArg && urlArg.url ? urlArg.url : '');
           return origFetch.apply(this, arguments).then(function(resp) {
             try {
-              if (urlStr && (urlStr.indexOf('/api/post/item_list') >= 0 || urlStr.indexOf('/api/user/detail') >= 0 || urlStr.indexOf('/api/item/detail') >= 0 || urlStr.indexOf('/api/recommend/item_list') >= 0)) {
+              if (isCaptureApiUrl(urlStr)) {
                 resp.clone().json().then(function(j) { ingestJson(j, urlStr); }).catch(function(){});
               }
             } catch (e) {}
@@ -476,7 +536,7 @@ private val INSTALL_EXTRACTOR_JS =
         this.addEventListener('load', function() {
           try {
             var u = this.__nexoUrl || '';
-            if (u.indexOf('/api/post/item_list') >= 0 || u.indexOf('/api/user/detail') >= 0 || u.indexOf('/api/item/detail') >= 0 || u.indexOf('/api/recommend/item_list') >= 0) {
+            if (isCaptureApiUrl(u)) {
               var j = JSON.parse(this.responseText);
               ingestJson(j, u);
             }
@@ -500,8 +560,7 @@ private val INSTALL_EXTRACTOR_JS =
           }
           if (uni && uni.ItemModule) {
             Object.keys(uni.ItemModule).forEach(function(k) {
-              var it = uni.ItemModule[k];
-              if (it && it.id) window.__nexoCapturedItems[String(it.id)] = it;
+              captureAwemeObject(uni.ItemModule[k]);
             });
           }
         }
@@ -512,10 +571,18 @@ private val INSTALL_EXTRACTOR_JS =
           var sigi = JSON.parse(sigiEl.textContent);
           if (sigi && sigi.ItemModule) {
             Object.keys(sigi.ItemModule).forEach(function(k) {
-              var it = sigi.ItemModule[k];
-              if (it && it.id) window.__nexoCapturedItems[String(it.id)] = it;
+              captureAwemeObject(sigi.ItemModule[k]);
             });
           }
+        }
+      } catch (e) {}
+      try {
+        var renderEl = document.getElementById('RENDER_DATA');
+        if (renderEl && renderEl.textContent) {
+          var rawText = renderEl.textContent.trim();
+          var decoded = rawText.charAt(0) === '%' ? decodeURIComponent(rawText) : rawText;
+          var renderJson = JSON.parse(decoded);
+          walkRenderData(renderJson, 0);
         }
       } catch (e) {}
     }
@@ -524,11 +591,11 @@ private val INSTALL_EXTRACTOR_JS =
       var list = [];
       var seen = {};
       try {
-        var links = document.querySelectorAll('a[href*="/video/"], a[href*="/photo/"]');
+        var links = document.querySelectorAll('a[href*="/video/"], a[href*="/photo/"], a[href*="/note/"]');
         for (var i = 0; i < links.length; i++) {
           var a = links[i];
           var href = a.href || a.getAttribute('href') || '';
-          var m = href.match(/\/@([^\/?#]+)\/(video|photo)\/(\d+)/) || href.match(/\/(video|photo)\/(\d+)/);
+          var m = href.match(/\/@([^\/?#]+)\/(video|photo|note)\/(\d+)/) || href.match(/\/(video|photo|note)\/(\d+)/);
           if (!m) continue;
           var isThree = m.length === 4;
           var handle = isThree ? m[1] : '';
@@ -551,7 +618,7 @@ private val INSTALL_EXTRACTOR_JS =
           list.push({
             id: id,
             handle: handle,
-            isPhoto: kind === 'photo',
+            isPhoto: kind === 'photo' || kind === 'note',
             url: href,
             thumb: thumb,
             title: altTitle || a.getAttribute('title') || '',
@@ -567,25 +634,30 @@ private val INSTALL_EXTRACTOR_JS =
       if (window.__nexoCapturedProfile && window.__nexoCapturedProfile.user) {
         var u = window.__nexoCapturedProfile.user;
         var st = window.__nexoCapturedProfile.stats || {};
+        var avatarList = u.avatar_larger && u.avatar_larger.url_list ? u.avatar_larger.url_list : (u.avatarLarger && u.avatarLarger.url_list ? u.avatarLarger.url_list : null);
+        var resolvedAvatar = u.avatarLarger || u.avatarMedium || (Array.isArray(avatarList) ? avatarList[0] : '') || '';
         return {
-          uniqueId: u.uniqueId || '',
+          uniqueId: u.uniqueId || u.unique_id || u.sec_uid || u.secUid || u.short_id || '',
+          secUid: u.sec_uid || u.secUid || '',
           nickname: u.nickname || '',
-          avatarUrl: u.avatarLarger || u.avatarMedium || '',
-          followerCount: Number(st.followerCount || 0),
-          verified: Boolean(u.verified)
+          avatarUrl: resolvedAvatar,
+          followerCount: Number(st.followerCount || u.follower_count || u.mplatform_followers_count || 0),
+          verified: Boolean(u.verified || u.custom_verify)
         };
       }
       try {
         var sub = document.querySelector('[data-e2e="user-subtitle"]');
-        var title = document.querySelector('[data-e2e="user-title"]');
-        var fol = document.querySelector('[data-e2e="followers-count"]');
-        var av = document.querySelector('[data-e2e="user-avatar"] img');
-        var pathMatch = (window.location.pathname || '').match(/\/@([^\/?#]+)/);
-        var uid = (title && title.textContent ? title.textContent.trim() : '') || (pathMatch ? pathMatch[1] : '');
+        var title = document.querySelector('[data-e2e="user-title"]') || document.querySelector('[data-e2e="user-info"] h1') || document.querySelector('h1');
+        var fol = document.querySelector('[data-e2e="followers-count"]') || document.querySelector('[data-e2e="user-info-fans"]');
+        var av = document.querySelector('[data-e2e="user-avatar"] img') || document.querySelector('img[class*="avatar"]');
+        var pathAt = (window.location.pathname || '').match(/\/@([^\/?#]+)/);
+        var pathUser = (window.location.pathname || '').match(/\/user\/([^\/?#]+)/);
+        var uid = (pathUser ? pathUser[1] : '') || (pathAt ? pathAt[1] : '') || (title && title.textContent ? title.textContent.trim() : '');
         if (uid || sub || av) {
           return {
             uniqueId: uid,
-            nickname: sub && sub.textContent ? sub.textContent.trim() : uid,
+            secUid: pathUser ? pathUser[1] : '',
+            nickname: (title && title.textContent ? title.textContent.trim() : '') || (sub && sub.textContent ? sub.textContent.trim() : uid),
             avatarUrl: av ? (av.currentSrc || av.src || '') : '',
             followerText: fol && fol.textContent ? fol.textContent.trim() : '0',
             verified: false
@@ -647,7 +719,7 @@ private val FIT_VIEWPORT_JS =
         window.__nexoBaseWidth = window.innerWidth;
       }
       var baseW = window.__nexoBaseWidth || 360;
-      var hasCaptcha = !!document.querySelector('#tiktok-verify-ele, .captcha_verify_container, [class*="captcha_verify"]');
+      var hasCaptcha = !!document.querySelector('#tiktok-verify-ele, .captcha_verify_container, [class*="captcha_verify"], #captcha_container');
       var meta = document.querySelector('meta[name="viewport"]');
       if (!meta) {
         meta = document.createElement('meta');

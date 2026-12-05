@@ -2,6 +2,14 @@
 
 Official production releases. Beta releases are tracked separately in `CHANGELOG-BETA.md`.
 
+## [1.0.3] (versionCode 5) - 2026-12-05
+- **Channel:** `stable` | **Tag:** `v1.0.3` | **Status:** `draft`
+- Generalized multi-platform Extractor & WebView capture pipeline
+- Added Douyin (`douyin.com`, `v.douyin.com`, `iesdouyin.com`) video, photo note & profile support
+- Added HTTP Range resume via temporary `.part` cache before committing to MediaStore
+- Real-time in-memory `StateFlow` download progress with throttled 2s Room DB persistence
+- Automatic cleanup of temporary cache files & pending MediaStore entries on failure, deletion, or clear actions
+
 ## [1.0.2] (versionCode 4) - 2026-12-05
 - **Channel:** `stable` | **Tag:** `v1.0.2` | **Status:** `draft`
 - Smart duplicate download prevention and auto-skip toggle

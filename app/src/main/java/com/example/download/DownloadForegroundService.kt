@@ -17,6 +17,7 @@ import kotlinx.coroutines.Job
 import kotlinx.coroutines.SupervisorJob
 import kotlinx.coroutines.cancel
 import kotlinx.coroutines.delay
+import kotlinx.coroutines.flow.combine
 import kotlinx.coroutines.launch
 
 class DownloadForegroundService : Service() {
@@ -33,7 +34,20 @@ class DownloadForegroundService : Service() {
     val app = applicationContext as? NexoDlApp ?: return
     observerJob =
       scope.launch {
-        app.repository.downloadTasks.collect { tasks ->
+        combine(app.repository.downloadTasks, app.downloadEngine.liveProgress) { tasks, progressMap ->
+          tasks.map { task ->
+            val live = progressMap[task.id]
+            if (live != null && task.status == DownloadStatus.DOWNLOADING) {
+              task.copy(
+                bytesDownloaded = live.bytesDownloaded,
+                totalBytes = live.totalBytes,
+                speedBytesPerSec = live.speedBytesPerSec,
+              )
+            } else {
+              task
+            }
+          }
+        }.collect { tasks ->
           val active = tasks.count { it.status == DownloadStatus.DOWNLOADING || it.status == DownloadStatus.QUEUED }
           val done = tasks.count { it.status == DownloadStatus.COMPLETED }
           val total = active + done

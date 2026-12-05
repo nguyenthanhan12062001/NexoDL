@@ -15,7 +15,7 @@ enum class PlatformType(
   DOUYIN(
     id = "douyin",
     displayName = "Douyin",
-    isSupported = false,
+    isSupported = true,
     baseDomain = "douyin.com",
   ),
   INSTAGRAM(

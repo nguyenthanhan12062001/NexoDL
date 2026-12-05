@@ -89,6 +89,9 @@ enum class LogLevel {
 interface PlatformExtractor {
   val platform: PlatformType
 
+  val defaultOriginUrl: String
+    get() = "https://www.${platform.baseDomain}/"
+
   fun canHandle(rawInput: String): Boolean
 
   fun resolveProfile(
@@ -102,4 +105,9 @@ interface PlatformExtractor {
     sourcePageUrl: String,
     preferHd: Boolean,
   ): MediaPost
+
+  fun parseWebViewPayload(
+    rawJson: String,
+    fallbackInput: String,
+  ): Pair<ProfileSummary?, List<MediaPost>>? = null
 }

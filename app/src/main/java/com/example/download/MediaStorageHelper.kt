@@ -11,7 +11,10 @@ import android.provider.MediaStore
 import com.example.data.local.DownloadedMediaEntity
 import com.example.data.local.FolderOrganizationMode
 import com.example.extractor.MediaType
+import java.io.BufferedOutputStream
 import java.io.File
+import java.io.FileInputStream
+import java.io.FileOutputStream
 import java.io.InputStream
 import java.io.OutputStream
 import java.text.SimpleDateFormat
@@ -78,6 +81,96 @@ class MediaStorageHelper(private val context: Context) {
 
   fun currentYearMonth(): String =
     SimpleDateFormat("yyyy-MM", Locale.US).format(Date())
+
+  private val partialDir: File
+    get() = File(context.cacheDir, "nexodl_partial").apply { mkdirs() }
+
+  private fun taskPrefix(taskId: String): String {
+    val hashTag = taskId.hashCode().toUInt().toString(16).padStart(8, '0')
+    return "${sanitizeFileName(taskId, 32)}_${hashTag}_"
+  }
+
+  fun getPartialFile(taskId: String, partKey: String = "main"): File {
+    val safePart = sanitizeFileName(partKey, 20)
+    return File(partialDir, "${taskPrefix(taskId)}${safePart}.part")
+  }
+
+  fun deletePartialFilesForTask(taskId: String) {
+    val dir = partialDir
+    if (!dir.exists()) return
+    val prefix = taskPrefix(taskId)
+    dir.listFiles()?.forEach { file ->
+      if (file.isFile && file.name.startsWith(prefix)) {
+        runCatching { file.delete() }
+      }
+    }
+  }
+
+  fun cleanupStaleOrOrphanedPartialFiles(resumableTaskIds: Set<String>) {
+    val dir = partialDir
+    if (!dir.exists()) return
+    val activePrefixes = resumableTaskIds.map { taskPrefix(it) }.toSet()
+    dir.listFiles()?.forEach { file ->
+      if (file.isFile && file.name.endsWith(".part")) {
+        val belongsToActive = activePrefixes.any { prefix -> file.name.startsWith(prefix) }
+        if (!belongsToActive) {
+          runCatching { file.delete() }
+        }
+      }
+    }
+  }
+
+  fun writeStreamToPartialFile(
+    inputStream: InputStream,
+    partFile: File,
+    append: Boolean,
+    existingOffset: Long,
+    onTotalBytes: (Long) -> Unit,
+  ): Long {
+    partFile.parentFile?.mkdirs()
+    val buffer = ByteArray(16 * 1024)
+    var total = existingOffset
+    var lastReport = existingOffset
+    BufferedOutputStream(FileOutputStream(partFile, append), 16 * 1024).use { out ->
+      while (true) {
+        val read = inputStream.read(buffer)
+        if (read == -1) break
+        out.write(buffer, 0, read)
+        total += read
+        if (total - lastReport >= 32 * 1024) {
+          onTotalBytes(total)
+          lastReport = total
+        }
+      }
+      out.flush()
+    }
+    onTotalBytes(total)
+    return total
+  }
+
+  fun commitPartialFileToMediaStore(
+    partFile: File,
+    fileName: String,
+    mimeType: String,
+    mediaType: MediaType,
+    channelHandle: String,
+    orgMode: FolderOrganizationMode,
+  ): SavedFileResult {
+    val saved =
+      FileInputStream(partFile).use { input ->
+        saveStreamToMediaStore(
+          inputStream = input,
+          fileName = fileName,
+          mimeType = mimeType,
+          mediaType = mediaType,
+          channelHandle = channelHandle,
+          orgMode = orgMode,
+          onBytesProgress = {},
+        )
+      }
+    runCatching { partFile.delete() }
+    return saved
+  }
 
   fun saveStreamToMediaStore(
     inputStream: InputStream,

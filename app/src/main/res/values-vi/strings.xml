@@ -26,7 +26,7 @@
     <string name="action_done">Xong</string>
 
     <!-- Scanner Tab -->
-    <string name="scan_input_hint">\@username, link tiktok.com/\@... hoặc vt.tiktok.com/...</string>
+    <string name="scan_input_hint">\@username, tiktok.com/\@... hoặc douyin.com / v.douyin.com/...</string>
     <string name="scan_paste">Dán nhanh</string>
     <string name="scan_start">Quét</string>
     <string name="scan_mode_latest_30">30 mới nhất</string>
@@ -42,7 +42,7 @@
     <string name="scan_downloaded_badge">Đã tải</string>
     <string name="scan_download_selected">Tải %1$d video đã chọn</string>
     <string name="scan_empty_title">Sẵn sàng quét Profile</string>
-    <string name="scan_empty_desc">Dán link profile TikTok, \@username hoặc bấm Chia sẻ trực tiếp từ TikTok. Kiến trúc sẵn sàng mở rộng cho Douyin, IG, YouTube &amp; Facebook.</string>
+    <string name="scan_empty_desc">Dán link TikTok hoặc Douyin, \@username hoặc bấm Chia sẻ trực tiếp từ TikTok/Douyin. Sẵn sàng mở rộng cho IG, YouTube &amp; Facebook.</string>
     <string name="view_mode_grid2">Lưới 2 cột</string>
     <string name="view_mode_grid3">Lưới 3 cột</string>
     <string name="view_mode_list">Danh sách</string>
@@ -173,7 +173,7 @@
     <string name="about_author_name">Nguyen Thanh An</string>
     <string name="about_package_label">Mã gói (Package)</string>
     <string name="about_version_label">Phiên bản</string>
-    <string name="about_desc">NexoDL là ứng dụng quản lý và tải media hàng loạt cá nhân với kiến trúc Extractor đa nền tảng — khởi đầu bằng quét profile TikTok, tự phục hồi lỗi mạng, trình phát tích hợp và sẵn sàng mở rộng cho Douyin, Instagram, YouTube, Facebook.</string>
+    <string name="about_desc">NexoDL là ứng dụng quản lý và tải media hàng loạt cá nhân với kiến trúc Extractor đa nền tảng — hỗ trợ TikTok &amp; Douyin, tải tiếp HTTP Range, tự phục hồi lỗi mạng, trình phát tích hợp và sẵn sàng mở rộng cho Instagram, YouTube, Facebook.</string>
     <string name="about_replay_onboarding">Xem lại hướng dẫn lần đầu</string>
 
     <!-- Live Status, Log & Captcha -->
@@ -190,7 +190,7 @@
 
     <!-- Onboarding & Feature Discovery -->
     <string name="onb_welcome_1_title">Quét Profile Hàng Loạt</string>
-    <string name="onb_welcome_1_desc">Dán link profile hoặc chia sẻ trực tiếp từ TikTok để nạp video từng trang không dính watermark.</string>
+    <string name="onb_welcome_1_desc">Dán link profile hoặc chia sẻ trực tiếp từ TikTok, Douyin để nạp video từng trang không dính watermark.</string>
     <string name="onb_welcome_2_title">Tự Phục Hồi Lỗi &amp; Nhật Ký Sống</string>
     <string name="onb_welcome_2_desc">Tự thử lại tăng dần khi rớt mạng, chạy lại khi có Wi-Fi/4G, popup Captcha ẩn và bảng log trực quan.</string>
     <string name="onb_welcome_3_title">Thư Viện Riêng &amp; Trình Phát Pro</string>
