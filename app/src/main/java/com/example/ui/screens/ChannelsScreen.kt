@@ -62,6 +62,7 @@ import com.example.ui.components.formatCompactCount
 import com.example.ui.theme.NexoSpacing
 import com.example.ui.theme.NexoTheme
 import com.example.update.AppUpdateInfo
+import com.example.update.UpdateCheckStatus
 import java.text.DateFormat
 import java.util.Date
 
@@ -78,6 +79,7 @@ fun ChannelsScreen(
   onReplayOnboarding: () -> Unit,
   availableUpdate: AppUpdateInfo? = null,
   isCheckingUpdate: Boolean = false,
+  updateCheckStatus: UpdateCheckStatus = UpdateCheckStatus.Idle,
   onCheckUpdatesNow: () -> Unit = {},
   onOpenUpdateDialog: () -> Unit = {},
   onOpenReleasesPage: () -> Unit = {},
@@ -354,6 +356,34 @@ fun ChannelsScreen(
                     )
                   }
                 }
+              }
+            } else if (updateCheckStatus is UpdateCheckStatus.UpToDate) {
+              Surface(
+                shape = RoundedCornerShape(10.dp),
+                color = colors.successEmerald.copy(alpha = 0.12f),
+                border = BorderStroke(1.dp, colors.successEmerald.copy(alpha = 0.4f)),
+                modifier = Modifier.fillMaxWidth().testTag("about_update_uptodate_banner"),
+              ) {
+                Text(
+                  text = stringResource(R.string.update_status_up_to_date, "v${updateCheckStatus.latestVersion}"),
+                  style = MaterialTheme.typography.labelSmall,
+                  color = colors.successEmerald,
+                  modifier = Modifier.padding(10.dp),
+                )
+              }
+            } else if (updateCheckStatus is UpdateCheckStatus.Error) {
+              Surface(
+                shape = RoundedCornerShape(10.dp),
+                color = colors.errorCoral.copy(alpha = 0.12f),
+                border = BorderStroke(1.dp, colors.errorCoral.copy(alpha = 0.45f)),
+                modifier = Modifier.fillMaxWidth().testTag("about_update_error_banner"),
+              ) {
+                Text(
+                  text = stringResource(R.string.update_status_error, updateCheckStatus.message),
+                  style = MaterialTheme.typography.labelSmall,
+                  color = colors.errorCoral,
+                  modifier = Modifier.padding(10.dp),
+                )
               }
             }
             Spacer(Modifier.height(4.dp))

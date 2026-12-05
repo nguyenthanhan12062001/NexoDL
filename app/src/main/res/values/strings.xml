@@ -235,4 +235,7 @@
     <string name="settings_checking_updates">Checking for updates…</string>
     <string name="settings_current_version_label">Current version: v%1$s</string>
     <string name="settings_last_checked_label">Last checked: %1$s</string>
+    <string name="update_status_up_to_date">Up to date (latest on GitHub: %1$s)</string>
+    <string name="update_status_error">Check failed: %1$s</string>
+    <string name="update_opened_browser_toast">Opening GitHub release in browser…</string>
 </resources>

@@ -5,12 +5,12 @@
   "activeChannel": "stable",
   "minimumSupportedVersionCode": 1,
   "stable": {
-    "versionName": "1.0.4",
-    "versionCode": 6,
-    "tag": "v1.0.4",
+    "versionName": "1.0.5",
+    "versionCode": 7,
+    "tag": "v1.0.5",
     "releaseDate": "2026-12-05",
     "status": "draft",
-    "releaseNotes": "Distinct TikTok and Douyin profile scanning with platform selector chips, auto-detection for pasted URLs, Douyin ID WebView search, and platform badges across Downloads & Channels."
+    "releaseNotes": "Reliable GitHub release auto-update with Web/Atom fallback, inline update check status in Settings & About, and improved APK download launch handling."
   },
   "beta": {
     "versionName": "1.1.0-beta.1",
@@ -21,6 +21,20 @@
     "releaseNotes": "Beta channel baseline prepared for upcoming multi-platform extractor previews."
   },
   "versionHistory": [
+    {
+      "versionName": "1.0.5",
+      "versionCode": 7,
+      "channel": "stable",
+      "tag": "v1.0.5",
+      "releaseDate": "2026-12-05",
+      "status": "draft",
+      "releaseNotes": [
+        "Added GitHub Web/Atom and expanded_assets fallback when REST API hits rate limits (HTTP 403/429)",
+        "Displayed inline update check results (up-to-date / error / available) directly inside Settings and About cards",
+        "Recorded update check timestamp only on success and tightened launch auto-check cooldown",
+        "Improved APK download launch reliability across Android versions with clear outcome feedback"
+      ]
+    },
     {
       "versionName": "1.0.4",
       "versionCode": 6,

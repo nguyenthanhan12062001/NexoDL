@@ -31,3 +31,17 @@ data class AppUpdateInfo(
   val apkFileName: String?,
   val hasUpdate: Boolean,
 )
+
+enum class DownloadLaunchOutcome {
+  DOWNLOAD_MANAGER,
+  BROWSER,
+  FAILED,
+}
+
+sealed interface UpdateCheckStatus {
+  data object Idle : UpdateCheckStatus
+  data object Checking : UpdateCheckStatus
+  data class UpToDate(val currentVersion: String, val latestVersion: String) : UpdateCheckStatus
+  data class Available(val info: AppUpdateInfo) : UpdateCheckStatus
+  data class Error(val message: String) : UpdateCheckStatus
+}

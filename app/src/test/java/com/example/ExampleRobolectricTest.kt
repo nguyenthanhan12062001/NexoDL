@@ -920,6 +920,100 @@ class ExampleRobolectricTest {
     assertEquals(PlatformType.DOUYIN, vm.scannerState.value.selectedPlatform)
   }
 
+  @Test
+  fun githubUpdateCheckerFallsBackToWebAtomAndExpandedAssetsOnApi403() = runTest {
+    val rateLimitedClient =
+      OkHttpClient.Builder()
+        .addInterceptor(
+          Interceptor { chain ->
+            val url = chain.request().url.toString()
+            when {
+              url.startsWith("https://api.github.com/") -> {
+                Response.Builder()
+                  .request(chain.request())
+                  .protocol(Protocol.HTTP_1_1)
+                  .code(403)
+                  .message("API rate limit exceeded")
+                  .body("""{"message":"API rate limit exceeded"}""".toResponseBody("application/json".toMediaType()))
+                  .build()
+              }
+              url.endsWith("/releases.atom") -> {
+                val atomXml =
+                  """
+                  <?xml version="1.0" encoding="UTF-8"?>
+                  <feed xmlns="http://www.w3.org/2005/Atom">
+                    <entry>
+                      <id>tag:github.com,2008:Repository/1/v1.0.5</id>
+                      <updated>2026-12-06T09:00:00Z</updated>
+                      <link rel="alternate" type="text/html" href="https://github.com/nguyenthanhan12062001/NexoDL/releases/tag/v1.0.5"/>
+                      <title>NexoDL 1.0.5 (Stable)</title>
+                      <content type="html">&lt;p&gt;Web fallback release notes&lt;/p&gt;</content>
+                    </entry>
+                    <entry>
+                      <id>tag:github.com,2008:Repository/1/v1.1.0-beta.2</id>
+                      <updated>2026-12-06T10:00:00Z</updated>
+                      <link rel="alternate" type="text/html" href="https://github.com/nguyenthanhan12062001/NexoDL/releases/tag/v1.1.0-beta.2"/>
+                      <title>NexoDL 1.1.0-beta.2</title>
+                      <content type="html">&lt;p&gt;Beta release&lt;/p&gt;</content>
+                    </entry>
+                  </feed>
+                  """.trimIndent()
+                Response.Builder()
+                  .request(chain.request())
+                  .protocol(Protocol.HTTP_1_1)
+                  .code(200)
+                  .message("OK")
+                  .body(atomXml.toResponseBody("application/atom+xml".toMediaType()))
+                  .build()
+              }
+              url.contains("/releases/expanded_assets/v1.0.5") -> {
+                val html =
+                  """
+                  <ul>
+                    <li><a href="/nguyenthanhan12062001/NexoDL/releases/download/v1.0.5/NexoDL-v1.0.5-stable.apk">NexoDL-v1.0.5-stable.apk</a></li>
+                  </ul>
+                  """.trimIndent()
+                Response.Builder()
+                  .request(chain.request())
+                  .protocol(Protocol.HTTP_1_1)
+                  .code(200)
+                  .message("OK")
+                  .body(html.toResponseBody("text/html".toMediaType()))
+                  .build()
+              }
+              else -> {
+                Response.Builder()
+                  .request(chain.request())
+                  .protocol(Protocol.HTTP_1_1)
+                  .code(404)
+                  .message("Not Found")
+                  .body("".toResponseBody("text/html".toMediaType()))
+                  .build()
+              }
+            }
+          }
+        )
+        .build()
+
+    val checker = com.example.update.GitHubUpdateChecker(client = rateLimitedClient)
+    val res = checker.checkForUpdate(currentVersion = "1.0.4", channel = "stable")
+    assertTrue(res.isSuccess)
+    val info = res.getOrThrow()
+    assertTrue(info.hasUpdate)
+    assertEquals("1.0.5", info.latestVersion)
+    assertEquals("v1.0.5", info.tagName)
+    assertEquals("NexoDL-v1.0.5-stable.apk", info.apkFileName)
+    assertEquals(
+      "https://github.com/nguyenthanhan12062001/NexoDL/releases/download/v1.0.5/NexoDL-v1.0.5-stable.apk",
+      info.apkDownloadUrl,
+    )
+    assertTrue(info.releaseNotes.contains("Web fallback release notes"))
+
+    // Same version reports up-to-date cleanly
+    val upToDate = checker.checkForUpdate(currentVersion = "1.0.5", channel = "stable").getOrThrow()
+    assertFalse(upToDate.hasUpdate)
+  }
+
   private fun samplePost(id: String, title: String) =
     MediaPost(
       platform = PlatformType.TIKTOK,

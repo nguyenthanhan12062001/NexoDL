@@ -2,6 +2,13 @@
 
 Official production releases. Beta releases are tracked separately in `CHANGELOG-BETA.md`.
 
+## [1.0.5] (versionCode 7) - 2026-12-05
+- **Channel:** `stable` | **Tag:** `v1.0.5` | **Status:** `draft`
+- Added GitHub Web/Atom and expanded_assets fallback when REST API hits rate limits (HTTP 403/429)
+- Displayed inline update check results (up-to-date / error / available) directly inside Settings and About cards
+- Recorded update check timestamp only on success and tightened launch auto-check cooldown
+- Improved APK download launch reliability across Android versions with clear outcome feedback
+
 ## [1.0.4] (versionCode 6) - 2026-12-05
 - **Channel:** `stable` | **Tag:** `v1.0.4` | **Status:** `draft`
 - Added explicit TikTok / Douyin platform selector chips in Scan with platform-specific input hints

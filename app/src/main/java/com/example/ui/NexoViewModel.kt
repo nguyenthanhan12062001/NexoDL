@@ -7,8 +7,10 @@ import androidx.lifecycle.viewModelScope
 import com.example.NexoDlApp
 import com.example.R
 import com.example.update.AppUpdateInfo
+import com.example.update.DownloadLaunchOutcome
 import com.example.update.GitHubUpdateChecker
 import com.example.update.UpdateCheckScheduler
+import com.example.update.UpdateCheckStatus
 import com.example.data.local.AppLanguage
 import com.example.data.local.AppPreferences
 import com.example.data.local.AppThemeMode
@@ -134,6 +136,9 @@ class NexoViewModel(
 
   private val _isCheckingUpdate = MutableStateFlow(false)
   val isCheckingUpdate: StateFlow<Boolean> = _isCheckingUpdate.asStateFlow()
+
+  private val _updateCheckStatus = MutableStateFlow<UpdateCheckStatus>(UpdateCheckStatus.Idle)
+  val updateCheckStatus: StateFlow<UpdateCheckStatus> = _updateCheckStatus.asStateFlow()
 
   init {
     viewModelScope.launch {
@@ -972,18 +977,23 @@ class NexoViewModel(
       }
 
       val now = System.currentTimeMillis()
-      // Throttle auto-checks to at most once per 4 hours
-      if (!isManual && now - currentPrefs.lastUpdateCheckAt < 4 * 3600 * 1000L) {
+      // Throttle auto-checks to at most once per 5 minutes; manual checks always run immediately
+      if (!isManual && now - currentPrefs.lastUpdateCheckAt < 5 * 60 * 1000L) {
         return@launch
       }
 
+      val localizedCtx = LocaleHelper.wrapContext(appContext, currentPrefs.language)
       _isCheckingUpdate.value = true
+      if (isManual) {
+        _updateCheckStatus.value = UpdateCheckStatus.Checking
+      }
       try {
-        prefsRepo.setLastUpdateCheckAt(now)
         val result = updateChecker.checkForUpdate()
         result.onSuccess { info ->
+          prefsRepo.setLastUpdateCheckAt(System.currentTimeMillis())
           if (info.hasUpdate) {
             _availableUpdate.value = info
+            _updateCheckStatus.value = UpdateCheckStatus.Available(info)
             liveBus.log(LogLevel.INFO, "New GitHub release found: v${info.latestVersion}")
             if (showDialogIfAvailable && (isManual || info.latestVersion != currentPrefs.skippedUpdateVersion)) {
               _showUpdateDialog.value = true
@@ -991,13 +1001,22 @@ class NexoViewModel(
           } else {
             _availableUpdate.value = null
             if (isManual) {
-              showToast(appContext.getString(R.string.update_already_latest, "v${info.currentVersion}"))
+              _updateCheckStatus.value =
+                UpdateCheckStatus.UpToDate(
+                  currentVersion = info.currentVersion,
+                  latestVersion = info.latestVersion,
+                )
+              showToast(localizedCtx.getString(R.string.update_already_latest, "v${info.currentVersion}"))
+            } else {
+              _updateCheckStatus.value = UpdateCheckStatus.Idle
             }
           }
         }.onFailure { err ->
-          liveBus.log(LogLevel.WARNING, "Update check failed: ${err.message ?: "network error"}")
+          val detail = err.message?.take(120).orEmpty().ifBlank { "network error" }
+          liveBus.log(LogLevel.WARNING, "Update check failed: $detail")
           if (isManual) {
-            showToast(appContext.getString(R.string.update_check_failed))
+            _updateCheckStatus.value = UpdateCheckStatus.Error(detail)
+            showToast(localizedCtx.getString(R.string.update_check_failed))
           }
         }
       } finally {
@@ -1028,17 +1047,26 @@ class NexoViewModel(
   fun downloadUpdateApk(info: AppUpdateInfo) {
     _showUpdateDialog.value = false
     val url = info.apkDownloadUrl ?: info.releasePageUrl
-    val enqueued =
-      GitHubUpdateChecker.startDownload(
+    val outcome =
+      GitHubUpdateChecker.startDownloadWithOutcome(
         context = appContext,
         downloadUrl = url,
         fileName = info.apkFileName,
         versionLabel = info.latestVersion,
       )
-    if (enqueued) {
-      showToast(appContext.getString(R.string.update_downloading_toast, info.latestVersion))
+    val localizedCtx = LocaleHelper.wrapContext(appContext, preferences.value.language)
+    when (outcome) {
+      DownloadLaunchOutcome.DOWNLOAD_MANAGER -> {
+        showToast(localizedCtx.getString(R.string.update_downloading_toast, info.latestVersion))
+      }
+      DownloadLaunchOutcome.BROWSER -> {
+        showToast(localizedCtx.getString(R.string.update_opened_browser_toast))
+      }
+      DownloadLaunchOutcome.FAILED -> {
+        showToast(localizedCtx.getString(R.string.update_check_failed))
+      }
     }
-    liveBus.log(LogLevel.INFO, "Started update download for v${info.latestVersion}: $url")
+    liveBus.log(LogLevel.INFO, "Update launch ($outcome) for v${info.latestVersion}: $url")
   }
 
   class Factory(private val app: NexoDlApp) : ViewModelProvider.Factory {

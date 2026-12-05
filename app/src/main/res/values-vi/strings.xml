@@ -235,4 +235,7 @@
     <string name="settings_checking_updates">Đang kiểm tra cập nhật…</string>
     <string name="settings_current_version_label">Phiên bản hiện tại: v%1$s</string>
     <string name="settings_last_checked_label">Kiểm tra lần cuối: %1$s</string>
+    <string name="update_status_up_to_date">Đang dùng bản mới nhất (trên GitHub: %1$s)</string>
+    <string name="update_status_error">Kiểm tra thất bại: %1$s</string>
+    <string name="update_opened_browser_toast">Đang mở trang phát hành trên trình duyệt…</string>
 </resources>

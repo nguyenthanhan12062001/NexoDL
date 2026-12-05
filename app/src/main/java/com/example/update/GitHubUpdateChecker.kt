@@ -4,9 +4,13 @@ import android.app.DownloadManager
 import android.content.Context
 import android.content.Intent
 import android.net.Uri
+import android.os.Build
 import android.os.Environment
+import android.text.Html
 import com.example.BuildConfig
 import java.io.IOException
+import java.net.URLDecoder
+import java.net.URLEncoder
 import java.util.concurrent.TimeUnit
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.withContext
@@ -20,14 +24,18 @@ class GitHubUpdateChecker(
     OkHttpClient.Builder()
       .connectTimeout(15, TimeUnit.SECONDS)
       .readTimeout(20, TimeUnit.SECONDS)
+      .followRedirects(true)
+      .followSslRedirects(true)
       .build(),
   private val owner: String = DEFAULT_OWNER,
   private val repo: String = DEFAULT_REPO,
 ) {
 
   val releasesWebUrl: String = "https://github.com/$owner/$repo/releases"
+  private val latestWebUrl: String = "https://github.com/$owner/$repo/releases/latest"
+  private val releasesAtomUrl: String = "https://github.com/$owner/$repo/releases.atom"
   private val latestApiUrl: String = "https://api.github.com/repos/$owner/$repo/releases/latest"
-  private val releasesListApiUrl: String = "https://api.github.com/repos/$owner/$repo/releases?per_page=10"
+  private val releasesListApiUrl: String = "https://api.github.com/repos/$owner/$repo/releases?per_page=20"
 
   suspend fun checkForUpdate(
     currentVersion: String = BuildConfig.VERSION_NAME,
@@ -38,9 +46,9 @@ class GitHubUpdateChecker(
         val includePrerelease = channel.equals("beta", ignoreCase = true)
         val release =
           if (includePrerelease) {
-            fetchBestReleaseFromList(includePrerelease = true, channel = channel)
+            fetchBestReleaseWithWebFallback(includePrerelease = true, channel = channel)
           } else {
-            fetchLatestStableOrFallback(channel = channel)
+            fetchLatestStableWithWebFallback(channel = channel)
           }
 
         if (release == null) {
@@ -80,17 +88,48 @@ class GitHubUpdateChecker(
       }
     }
 
-  private fun fetchLatestStableOrFallback(channel: String): GitHubRelease? {
+  private fun fetchLatestStableWithWebFallback(channel: String): GitHubRelease? {
+    val apiResult = runCatching { fetchLatestStableOrList(channel) }
+    apiResult.getOrNull()?.let { return it }
+
+    val err = apiResult.exceptionOrNull()
+    if (err == null) {
+      // REST API succeeded cleanly with empty list -> genuinely no releases published yet
+      return null
+    }
+
+    // REST API failed (e.g., HTTP 403 rate limit, 429, 5xx, or transient API block):
+    // fall back to github.com/releases.atom + /releases/latest + /releases/expanded_assets/<tag>
+    return runCatching { fetchBestReleaseFromWeb(includePrerelease = false, channel = channel) }
+      .getOrElse { throw err }
+  }
+
+  private fun fetchBestReleaseWithWebFallback(
+    includePrerelease: Boolean,
+    channel: String,
+  ): GitHubRelease? {
+    val apiResult = runCatching { fetchBestReleaseFromList(includePrerelease, channel) }
+    apiResult.getOrNull()?.let { return it }
+
+    val err = apiResult.exceptionOrNull()
+    if (err == null) {
+      return null
+    }
+
+    return runCatching { fetchBestReleaseFromWeb(includePrerelease = includePrerelease, channel = channel) }
+      .getOrElse { throw err }
+  }
+
+  private fun fetchLatestStableOrList(channel: String): GitHubRelease? {
     val request =
       Request.Builder()
         .url(latestApiUrl)
         .header("Accept", "application/vnd.github+json")
-        .header("User-Agent", "NexoDL-Android/${BuildConfig.VERSION_NAME}")
+        .header("User-Agent", userAgentHeader())
         .build()
 
     client.newCall(request).execute().use { response ->
       if (response.code == 404) {
-        // Repo may have no published stable release yet (or only prereleases/empty releases)
         return fetchBestReleaseFromList(includePrerelease = false, channel = channel)
       }
       if (!response.isSuccessful) {
@@ -100,7 +139,11 @@ class GitHubUpdateChecker(
       if (bodyString.isBlank()) {
         throw IOException("Empty response body from GitHub API")
       }
-      return parseReleaseObject(JSONObject(bodyString), channel)
+      val parsed = parseReleaseObject(JSONObject(bodyString), channel)
+      if (parsed.tagName.isBlank()) {
+        return fetchBestReleaseFromList(includePrerelease = false, channel = channel)
+      }
+      return parsed
     }
   }
 
@@ -112,7 +155,7 @@ class GitHubUpdateChecker(
       Request.Builder()
         .url(releasesListApiUrl)
         .header("Accept", "application/vnd.github+json")
-        .header("User-Agent", "NexoDL-Android/${BuildConfig.VERSION_NAME}")
+        .header("User-Agent", userAgentHeader())
         .build()
 
     client.newCall(request).execute().use { response ->
@@ -126,18 +169,170 @@ class GitHubUpdateChecker(
       if (bodyString.isBlank()) return null
       val array = JSONArray(bodyString)
       val candidates = mutableListOf<GitHubRelease>()
+      val nonBetaPrereleaseFallback = mutableListOf<GitHubRelease>()
       for (i in 0 until array.length()) {
         val obj = array.optJSONObject(i) ?: continue
         if (obj.optBoolean("draft", false)) continue
+        val parsed = parseReleaseObject(obj, channel)
+        val isBetaTag = isPrereleaseTag(parsed.tagName)
         val isPre = obj.optBoolean("prerelease", false)
-        if (!includePrerelease && isPre) continue
-        candidates.add(parseReleaseObject(obj, channel))
+        if (!includePrerelease) {
+          if (!isPre && !isBetaTag) {
+            candidates.add(parsed)
+          } else if (!isBetaTag) {
+            nonBetaPrereleaseFallback.add(parsed)
+          }
+        } else {
+          candidates.add(parsed)
+        }
       }
-      if (candidates.isEmpty()) return null
-      return candidates.maxWithOrNull { a, b ->
+      val pool = candidates.ifEmpty { nonBetaPrereleaseFallback }
+      if (pool.isEmpty()) return null
+      return pool.maxWithOrNull { a, b ->
         compareVersions(cleanVersion(a.tagName), cleanVersion(b.tagName))
       }
     }
+  }
+
+  internal fun fetchBestReleaseFromWeb(
+    includePrerelease: Boolean,
+    channel: String,
+  ): GitHubRelease? {
+    val atomCandidates = fetchReleasesFromAtom(includePrerelease)
+    val latestTagRelease =
+      if (!includePrerelease) fetchLatestRedirectReleaseFromWeb() else null
+
+    val merged = buildList {
+      addAll(atomCandidates)
+      if (latestTagRelease != null && atomCandidates.none { it.tagName.equals(latestTagRelease.tagName, ignoreCase = true) }) {
+        add(latestTagRelease)
+      }
+    }
+    if (merged.isEmpty()) return null
+
+    val best =
+      merged.maxWithOrNull { a, b ->
+        compareVersions(cleanVersion(a.tagName), cleanVersion(b.tagName))
+      } ?: return null
+
+    val apkAsset = fetchApkAssetFromExpandedAssets(best.tagName, channel)
+    return best.copy(apkAsset = apkAsset ?: best.apkAsset)
+  }
+
+  private fun fetchLatestRedirectReleaseFromWeb(): GitHubRelease? {
+    val req =
+      Request.Builder()
+        .url(latestWebUrl)
+        .header("User-Agent", userAgentHeader())
+        .build()
+
+    return runCatching {
+      client.newCall(req).execute().use { resp ->
+        if (!resp.isSuccessful) return@use null
+        val finalUrl = resp.request.url.toString()
+        val tagMatch = Regex("/releases/tag/([^/?#]+)").find(finalUrl)?.groupValues?.getOrNull(1)
+          ?: return@use null
+        val decodedTag = URLDecoder.decode(tagMatch, "UTF-8")
+        if (isPrereleaseTag(decodedTag)) return@use null
+        GitHubRelease(
+          tagName = decodedTag,
+          name = decodedTag,
+          body = "",
+          htmlUrl = finalUrl,
+          publishedAt = "",
+          isPrerelease = false,
+          apkAsset = null,
+        )
+      }
+    }.getOrNull()
+  }
+
+  internal fun fetchReleasesFromAtom(includePrerelease: Boolean): List<GitHubRelease> {
+    val req =
+      Request.Builder()
+        .url(releasesAtomUrl)
+        .header("Accept", "application/atom+xml, application/xml, text/xml")
+        .header("User-Agent", userAgentHeader())
+        .build()
+
+    client.newCall(req).execute().use { response ->
+      if (!response.isSuccessful) {
+        throw IOException("GitHub Atom feed returned HTTP ${response.code}")
+      }
+      val xml = response.body?.string().orEmpty()
+      return parseAtomFeed(xml, includePrerelease)
+    }
+  }
+
+  internal fun parseAtomFeed(xml: String, includePrerelease: Boolean): List<GitHubRelease> {
+    if (!xml.contains("<entry>", ignoreCase = true)) return emptyList()
+    val entries = Regex("<entry>(.*?)</entry>", setOf(RegexOption.DOT_MATCHES_ALL)).findAll(xml)
+    val results = mutableListOf<GitHubRelease>()
+    for (entryMatch in entries) {
+      val block = entryMatch.groupValues[1]
+      val href = Regex("""<link[^>]*href="([^"]*?/releases/tag/[^"]+)"[^>]*/?>""").find(block)?.groupValues?.getOrNull(1).orEmpty()
+      val tagEncoded = Regex("/releases/tag/([^\"/?#]+)").find(href)?.groupValues?.getOrNull(1).orEmpty()
+      val tag = runCatching { URLDecoder.decode(tagEncoded, "UTF-8") }.getOrDefault(tagEncoded).trim()
+      if (tag.isBlank()) continue
+      if (!includePrerelease && isPrereleaseTag(tag)) continue
+
+      val rawTitle = Regex("<title[^>]*>(.*?)</title>", setOf(RegexOption.DOT_MATCHES_ALL)).find(block)?.groupValues?.getOrNull(1).orEmpty()
+      val rawUpdated = Regex("<updated>(.*?)</updated>", setOf(RegexOption.DOT_MATCHES_ALL)).find(block)?.groupValues?.getOrNull(1).orEmpty()
+      val rawContent = Regex("<content[^>]*>(.*?)</content>", setOf(RegexOption.DOT_MATCHES_ALL)).find(block)?.groupValues?.getOrNull(1).orEmpty()
+
+      val title = decodeHtmlText(rawTitle).ifBlank { tag }
+      val notes = decodeHtmlText(decodeHtmlEntities(rawContent))
+
+      results.add(
+        GitHubRelease(
+          tagName = tag,
+          name = title,
+          body = notes,
+          htmlUrl = href.ifBlank { "$releasesWebUrl/tag/$tag" },
+          publishedAt = rawUpdated.trim(),
+          isPrerelease = isPrereleaseTag(tag),
+          apkAsset = null,
+        )
+      )
+    }
+    return results
+  }
+
+  private fun fetchApkAssetFromExpandedAssets(tag: String, channel: String): GitHubAsset? {
+    val encodedTag = runCatching { URLEncoder.encode(tag, "UTF-8") }.getOrDefault(tag)
+    val url = "https://github.com/$owner/$repo/releases/expanded_assets/$encodedTag"
+    val req =
+      Request.Builder()
+        .url(url)
+        .header("User-Agent", userAgentHeader())
+        .build()
+    return runCatching {
+      client.newCall(req).execute().use { resp ->
+        if (!resp.isSuccessful) return@use null
+        val html = resp.body?.string().orEmpty()
+        parseApkAssetsFromExpandedHtml(html, channel)
+      }
+    }.getOrNull()
+  }
+
+  internal fun parseApkAssetsFromExpandedHtml(html: String, channel: String): GitHubAsset? {
+    if (html.isBlank()) return null
+    val hrefRegex = Regex("""href="(/${Regex.escape(owner)}/${Regex.escape(repo)}/releases/download/[^"]+\.apk)"""", RegexOption.IGNORE_CASE)
+    val assets =
+      hrefRegex.findAll(html).map { match ->
+        val path = match.groupValues[1]
+        val fileName = path.substringAfterLast('/')
+        GitHubAsset(
+          name = fileName,
+          downloadUrl = "https://github.com$path",
+          sizeBytes = 0L,
+          contentType = "application/vnd.android.package-archive",
+        )
+      }.toList()
+
+    return assets.firstOrNull { it.name.contains(channel, ignoreCase = true) }
+      ?: assets.firstOrNull { !it.name.contains("debug", ignoreCase = true) }
+      ?: assets.firstOrNull()
   }
 
   private fun parseReleaseObject(json: JSONObject, channel: String): GitHubRelease {
@@ -189,6 +384,34 @@ class GitHubUpdateChecker(
       isPrerelease = isPrerelease,
       apkAsset = preferredApk,
     )
+  }
+
+  private fun userAgentHeader(): String = "NexoDL-Android/${BuildConfig.VERSION_NAME}"
+
+  private fun isPrereleaseTag(tag: String): Boolean {
+    val lower = tag.lowercase()
+    return lower.contains("-beta") || lower.contains("-alpha") || lower.contains("-rc")
+  }
+
+  private fun decodeHtmlEntities(input: String): String {
+    return input
+      .replace("&lt;", "<")
+      .replace("&gt;", ">")
+      .replace("&amp;", "&")
+      .replace("&quot;", "\"")
+      .replace("&#39;", "'")
+  }
+
+  private fun decodeHtmlText(input: String): String {
+    if (input.isBlank()) return ""
+    val spanned =
+      if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.N) {
+        Html.fromHtml(input, Html.FROM_HTML_MODE_COMPACT)
+      } else {
+        @Suppress("DEPRECATION")
+        Html.fromHtml(input)
+      }
+    return spanned.toString().replace(Regex("\n{3,}"), "\n\n").trim()
   }
 
   companion object {
@@ -264,14 +487,15 @@ class GitHubUpdateChecker(
       return compareVersions(cleanRemote, cleanCurrent) > 0
     }
 
-    fun openBrowser(context: Context, url: String) {
-      runCatching {
+    fun openBrowser(context: Context, url: String): Boolean {
+      return runCatching {
         val intent =
           Intent(Intent.ACTION_VIEW, Uri.parse(url)).apply {
             addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)
           }
         context.startActivity(intent)
-      }
+        true
+      }.getOrDefault(false)
     }
 
     fun startDownload(
@@ -280,11 +504,27 @@ class GitHubUpdateChecker(
       fileName: String? = null,
       versionLabel: String? = null,
     ): Boolean {
-      val safeName =
-        (fileName?.takeIf { it.isNotBlank() } ?: "NexoDL-update.apk")
-          .replace(Regex("[^A-Za-z0-9._-]"), "_")
-      val enqueued =
-        if (downloadUrl.endsWith(".apk", ignoreCase = true) || fileName?.endsWith(".apk", ignoreCase = true) == true) {
+      return startDownloadWithOutcome(context, downloadUrl, fileName, versionLabel) ==
+        DownloadLaunchOutcome.DOWNLOAD_MANAGER
+    }
+
+    fun startDownloadWithOutcome(
+      context: Context,
+      downloadUrl: String,
+      fileName: String? = null,
+      versionLabel: String? = null,
+    ): DownloadLaunchOutcome {
+      val isApkUrl =
+        downloadUrl.substringBefore("?").endsWith(".apk", ignoreCase = true) ||
+          fileName?.endsWith(".apk", ignoreCase = true) == true
+
+      // Android 10+ supports public Downloads destination in DownloadManager without WRITE_EXTERNAL_STORAGE.
+      // On API < 29, fall back to the browser so Android downloads and prompts APK installation cleanly.
+      if (isApkUrl && Build.VERSION.SDK_INT >= Build.VERSION_CODES.Q) {
+        val safeName =
+          (fileName?.takeIf { it.isNotBlank() } ?: "NexoDL-update.apk")
+            .replace(Regex("[^A-Za-z0-9._-]"), "_")
+        val enqueued =
           runCatching {
             val dm = context.getSystemService(Context.DOWNLOAD_SERVICE) as? DownloadManager
               ?: return@runCatching false
@@ -293,21 +533,27 @@ class GitHubUpdateChecker(
                 .setTitle(versionLabel?.let { "NexoDL v$it" } ?: safeName)
                 .setDescription(safeName)
                 .setMimeType("application/vnd.android.package-archive")
+                .addRequestHeader("User-Agent", "NexoDL-Android/${BuildConfig.VERSION_NAME}")
                 .setNotificationVisibility(DownloadManager.Request.VISIBILITY_VISIBLE_NOTIFY_COMPLETED)
                 .setDestinationInExternalPublicDir(Environment.DIRECTORY_DOWNLOADS, safeName)
+                .setAllowedNetworkTypes(
+                  DownloadManager.Request.NETWORK_WIFI or DownloadManager.Request.NETWORK_MOBILE
+                )
                 .setAllowedOverMetered(true)
                 .setAllowedOverRoaming(true)
             dm.enqueue(request)
             true
           }.getOrDefault(false)
-        } else {
-          false
+        if (enqueued) {
+          return DownloadLaunchOutcome.DOWNLOAD_MANAGER
         }
-
-      if (!enqueued) {
-        openBrowser(context, downloadUrl)
       }
-      return enqueued
+
+      return if (openBrowser(context, downloadUrl)) {
+        DownloadLaunchOutcome.BROWSER
+      } else {
+        DownloadLaunchOutcome.FAILED
+      }
     }
   }
 }

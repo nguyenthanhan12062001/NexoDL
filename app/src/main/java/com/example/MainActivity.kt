@@ -162,6 +162,7 @@ private fun NexoRootContent(viewModel: NexoViewModel) {
   val availableUpdate by viewModel.availableUpdate.collectAsStateWithLifecycle()
   val showUpdateDialog by viewModel.showUpdateDialog.collectAsStateWithLifecycle()
   val isCheckingUpdate by viewModel.isCheckingUpdate.collectAsStateWithLifecycle()
+  val updateCheckStatus by viewModel.updateCheckStatus.collectAsStateWithLifecycle()
 
   val lifecycleOwner = LocalLifecycleOwner.current
   DisposableEffect(lifecycleOwner) {
@@ -398,6 +399,7 @@ private fun NexoRootContent(viewModel: NexoViewModel) {
               onReplayOnboarding = viewModel::replayTutorial,
               availableUpdate = availableUpdate,
               isCheckingUpdate = isCheckingUpdate,
+              updateCheckStatus = updateCheckStatus,
               onCheckUpdatesNow = { viewModel.checkForUpdates(isManual = true) },
               onOpenUpdateDialog = viewModel::openUpdateDialog,
               onOpenReleasesPage = {
@@ -460,6 +462,7 @@ private fun NexoRootContent(viewModel: NexoViewModel) {
         onCheckUpdatesNow = { viewModel.checkForUpdates(isManual = true) },
         isCheckingUpdate = isCheckingUpdate,
         availableUpdate = availableUpdate,
+        updateCheckStatus = updateCheckStatus,
         onOpenUpdateDialog = viewModel::openUpdateDialog,
       )
     }

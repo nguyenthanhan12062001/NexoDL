@@ -60,6 +60,7 @@ import com.example.data.local.SavedChannelEntity
 import com.example.ui.theme.NexoSpacing
 import com.example.ui.theme.NexoTheme
 import com.example.update.AppUpdateInfo
+import com.example.update.UpdateCheckStatus
 import java.text.DateFormat
 import java.util.Date
 
@@ -222,6 +223,7 @@ fun AdvancedSettingsSheet(
   onCheckUpdatesNow: () -> Unit = {},
   isCheckingUpdate: Boolean = false,
   availableUpdate: AppUpdateInfo? = null,
+  updateCheckStatus: UpdateCheckStatus = UpdateCheckStatus.Idle,
   onOpenUpdateDialog: () -> Unit = {},
 ) {
   val colors = NexoTheme.colors
@@ -506,6 +508,34 @@ fun AdvancedSettingsSheet(
               )
             }
           }
+        }
+      } else if (updateCheckStatus is UpdateCheckStatus.UpToDate) {
+        Surface(
+          shape = RoundedCornerShape(12.dp),
+          color = colors.successEmerald.copy(alpha = 0.12f),
+          border = BorderStroke(1.dp, colors.successEmerald.copy(alpha = 0.4f)),
+          modifier = Modifier.fillMaxWidth().testTag("settings_update_uptodate_banner"),
+        ) {
+          Text(
+            text = stringResource(R.string.update_status_up_to_date, "v${updateCheckStatus.latestVersion}"),
+            style = MaterialTheme.typography.labelMedium,
+            color = colors.successEmerald,
+            modifier = Modifier.padding(12.dp),
+          )
+        }
+      } else if (updateCheckStatus is UpdateCheckStatus.Error) {
+        Surface(
+          shape = RoundedCornerShape(12.dp),
+          color = colors.errorCoral.copy(alpha = 0.12f),
+          border = BorderStroke(1.dp, colors.errorCoral.copy(alpha = 0.45f)),
+          modifier = Modifier.fillMaxWidth().testTag("settings_update_error_banner"),
+        ) {
+          Text(
+            text = stringResource(R.string.update_status_error, updateCheckStatus.message),
+            style = MaterialTheme.typography.labelSmall,
+            color = colors.errorCoral,
+            modifier = Modifier.padding(12.dp),
+          )
         }
       }
 

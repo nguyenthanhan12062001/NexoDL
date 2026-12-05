@@ -235,4 +235,7 @@
     <string name="settings_checking_updates">Memeriksa pembaruan…</string>
     <string name="settings_current_version_label">Versi saat ini: v%1$s</string>
     <string name="settings_last_checked_label">Terakhir diperiksa: %1$s</string>
+    <string name="update_status_up_to_date">Sudah versi terbaru (di GitHub: %1$s)</string>
+    <string name="update_status_error">Pemeriksaan gagal: %1$s</string>
+    <string name="update_opened_browser_toast">Membuka rilis GitHub di browser…</string>
 </resources>
