@@ -631,19 +631,24 @@ private val INSTALL_EXTRACTOR_JS =
 
     function extractProfile() {
       seedFromScriptTags();
+      var pathUserMatch = (window.location.pathname || '').match(/\/user\/([^\/?#]+)/);
+      var routeSecUid = pathUserMatch ? pathUserMatch[1] : '';
       if (window.__nexoCapturedProfile && window.__nexoCapturedProfile.user) {
         var u = window.__nexoCapturedProfile.user;
         var st = window.__nexoCapturedProfile.stats || {};
-        var avatarList = u.avatar_larger && u.avatar_larger.url_list ? u.avatar_larger.url_list : (u.avatarLarger && u.avatarLarger.url_list ? u.avatarLarger.url_list : null);
-        var resolvedAvatar = u.avatarLarger || u.avatarMedium || (Array.isArray(avatarList) ? avatarList[0] : '') || '';
-        return {
-          uniqueId: u.uniqueId || u.unique_id || u.sec_uid || u.secUid || u.short_id || '',
-          secUid: u.sec_uid || u.secUid || '',
-          nickname: u.nickname || '',
-          avatarUrl: resolvedAvatar,
-          followerCount: Number(st.followerCount || u.follower_count || u.mplatform_followers_count || 0),
-          verified: Boolean(u.verified || u.custom_verify)
-        };
+        var capturedSecUid = u.sec_uid || u.secUid || '';
+        if (!routeSecUid || !capturedSecUid || capturedSecUid === routeSecUid) {
+          var avatarList = u.avatar_larger && u.avatar_larger.url_list ? u.avatar_larger.url_list : (u.avatarLarger && u.avatarLarger.url_list ? u.avatarLarger.url_list : null);
+          var resolvedAvatar = u.avatarLarger || u.avatarMedium || (Array.isArray(avatarList) ? avatarList[0] : '') || '';
+          return {
+            uniqueId: u.uniqueId || u.unique_id || capturedSecUid || u.short_id || '',
+            secUid: capturedSecUid || routeSecUid,
+            nickname: u.nickname || '',
+            avatarUrl: resolvedAvatar,
+            followerCount: Number(st.followerCount || u.follower_count || u.mplatform_followers_count || 0),
+            verified: Boolean(u.verified || u.custom_verify)
+          };
+        }
       }
       try {
         var sub = document.querySelector('[data-e2e="user-subtitle"]');
@@ -651,12 +656,11 @@ private val INSTALL_EXTRACTOR_JS =
         var fol = document.querySelector('[data-e2e="followers-count"]') || document.querySelector('[data-e2e="user-info-fans"]');
         var av = document.querySelector('[data-e2e="user-avatar"] img') || document.querySelector('img[class*="avatar"]');
         var pathAt = (window.location.pathname || '').match(/\/@([^\/?#]+)/);
-        var pathUser = (window.location.pathname || '').match(/\/user\/([^\/?#]+)/);
-        var uid = (pathUser ? pathUser[1] : '') || (pathAt ? pathAt[1] : '') || (title && title.textContent ? title.textContent.trim() : '');
+        var uid = routeSecUid || (pathAt ? pathAt[1] : '') || (title && title.textContent ? title.textContent.trim() : '');
         if (uid || sub || av) {
           return {
             uniqueId: uid,
-            secUid: pathUser ? pathUser[1] : '',
+            secUid: routeSecUid,
             nickname: (title && title.textContent ? title.textContent.trim() : '') || (sub && sub.textContent ? sub.textContent.trim() : uid),
             avatarUrl: av ? (av.currentSrc || av.src || '') : '',
             followerText: fol && fol.textContent ? fol.textContent.trim() : '0',

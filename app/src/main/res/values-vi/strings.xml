@@ -27,6 +27,9 @@
 
     <!-- Scanner Tab -->
     <string name="scan_input_hint">\@username, tiktok.com/\@... hoặc douyin.com / v.douyin.com/...</string>
+    <string name="scan_platform_label">Nền tảng</string>
+    <string name="scan_input_hint_tiktok">\@username hoặc tiktok.com/\@...</string>
+    <string name="scan_input_hint_douyin">ID / tên Douyin, MS4w... UID hoặc v.douyin.com/...</string>
     <string name="scan_paste">Dán nhanh</string>
     <string name="scan_start">Quét</string>
     <string name="scan_mode_latest_30">30 mới nhất</string>

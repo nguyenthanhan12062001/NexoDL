@@ -838,6 +838,88 @@ class ExampleRobolectricTest {
     assertNull(db.downloadTaskDao().getById("douyin:vid100"))
   }
 
+  @Test
+  fun platformSeparationRoutesBareIdsAndAutoSwitchesOnUrls() = runTest {
+    val tikTok = TikTokExtractor(OkHttpClient(), CookieVault(context))
+    val douyin = DouyinExtractor(OkHttpClient(), CookieVault(context))
+    val registry = ExtractorRegistry(listOf(tikTok, douyin))
+
+    // Bare ID routes according to selected/preferred platform
+    assertEquals(
+      PlatformType.TIKTOK,
+      registry.resolveExtractor("@creator_123", preferredPlatform = PlatformType.TIKTOK)?.platform,
+    )
+    assertEquals(
+      PlatformType.DOUYIN,
+      registry.resolveExtractor("@creator_123", preferredPlatform = PlatformType.DOUYIN)?.platform,
+    )
+    assertEquals(
+      PlatformType.DOUYIN,
+      registry.resolveExtractor("987654321", preferredPlatform = PlatformType.DOUYIN)?.platform,
+    )
+
+    // Explicit URLs & Douyin sec_uid always override preferredPlatform
+    assertEquals(
+      PlatformType.TIKTOK,
+      registry.resolveExtractor("https://www.tiktok.com/@creator_123", preferredPlatform = PlatformType.DOUYIN)?.platform,
+    )
+    assertEquals(
+      PlatformType.DOUYIN,
+      registry.resolveExtractor("https://v.douyin.com/iRNBho4p/", preferredPlatform = PlatformType.TIKTOK)?.platform,
+    )
+    assertEquals(
+      PlatformType.DOUYIN,
+      registry.resolveExtractor("MS4wLjABAAAA998877", preferredPlatform = PlatformType.TIKTOK)?.platform,
+    )
+
+    // Bare Douyin ID routes to Douyin WebView user search instead of failing on /user/<short_id>
+    val events = mutableListOf<com.example.extractor.ScanEvent>()
+    douyin.resolveProfile("987654321", com.example.extractor.ScanMode.LATEST_30, "0", 500L)
+      .collect { events.add(it) }
+    val verif = events.filterIsInstance<com.example.extractor.ScanEvent.VerificationNeeded>().firstOrNull()
+    assertNotNull(verif)
+    assertEquals("https://www.douyin.com/search/987654321?source=normal_search&type=user", verif?.challengeUrl)
+
+    // ViewModel keeps user-selected platform for bare IDs and auto-switches when explicit URLs are pasted
+    val vm =
+      NexoViewModel(
+        appContext = context,
+        repository = repository,
+        prefsRepo = UserPreferencesRepository(context),
+        extractorRegistry = registry,
+        downloadEngine =
+          DownloadEngine(
+            context = context,
+            client = OkHttpClient(),
+            taskDao = db.downloadTaskDao(),
+            mediaDao = db.downloadedMediaDao(),
+            prefsRepo = UserPreferencesRepository(context),
+            storageHelper = MediaStorageHelper(context),
+            extractorRegistry = registry,
+            cookieVault = CookieVault(context),
+            liveBus = LiveActivityBus(),
+          ),
+        storageHelper = MediaStorageHelper(context),
+        liveBus = LiveActivityBus(),
+      )
+
+    assertEquals(PlatformType.TIKTOK, vm.scannerState.value.selectedPlatform)
+    vm.selectPlatform(PlatformType.DOUYIN)
+    assertEquals(PlatformType.DOUYIN, vm.scannerState.value.selectedPlatform)
+
+    // Typing a bare ID preserves selected DOUYIN platform
+    vm.updateInputText("douyin_user_88")
+    assertEquals(PlatformType.DOUYIN, vm.scannerState.value.selectedPlatform)
+
+    // Pasting a TikTok URL auto-switches to TIKTOK
+    vm.updateInputText("https://www.tiktok.com/@anime.edits")
+    assertEquals(PlatformType.TIKTOK, vm.scannerState.value.selectedPlatform)
+
+    // Pasting a Douyin URL or sec_uid auto-switches to DOUYIN
+    vm.updateInputText("https://v.douyin.com/iRNBho4p/")
+    assertEquals(PlatformType.DOUYIN, vm.scannerState.value.selectedPlatform)
+  }
+
   private fun samplePost(id: String, title: String) =
     MediaPost(
       platform = PlatformType.TIKTOK,

@@ -227,11 +227,23 @@ fun ChannelsScreen(
                       Icon(Icons.Rounded.Verified, contentDescription = null, tint = colors.infoCyan, modifier = Modifier.size(15.dp))
                     }
                   }
-                  Text(
-                    text = "@${channel.channelHandle} • ${formatCompactCount(channel.followerCount)} • ${channel.totalVideoCount} videos",
-                    style = MaterialTheme.typography.labelSmall,
-                    color = colors.textSecondary,
-                  )
+                  val channelPlatform = PlatformType.fromId(channel.platformId)
+                  Row(
+                    verticalAlignment = Alignment.CenterVertically,
+                    horizontalArrangement = Arrangement.spacedBy(6.dp),
+                  ) {
+                    StatusPillBadge(
+                      text = channelPlatform.displayName,
+                      tint = if (channelPlatform == PlatformType.DOUYIN) colors.warningAmber else colors.infoCyan,
+                    )
+                    Text(
+                      text = "@${channel.channelHandle} • ${formatCompactCount(channel.followerCount)} • ${channel.totalVideoCount} videos",
+                      style = MaterialTheme.typography.labelSmall,
+                      color = colors.textSecondary,
+                      maxLines = 1,
+                      overflow = TextOverflow.Ellipsis,
+                    )
+                  }
                 }
                 IconButton(onClick = { onEditRules(channel) }, modifier = Modifier.testTag("edit_rules_${channel.channelHandle}")) {
                   Icon(Icons.Rounded.Tune, contentDescription = stringResource(R.string.rules_title), tint = colors.primaryGlow)

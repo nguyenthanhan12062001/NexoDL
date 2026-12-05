@@ -3,6 +3,7 @@ package com.example.extractor
 import java.io.IOException
 import java.net.SocketTimeoutException
 import java.net.URLDecoder
+import java.net.URLEncoder
 import java.net.UnknownHostException
 import kotlin.coroutines.cancellation.CancellationException
 import kotlinx.coroutines.Dispatchers
@@ -29,6 +30,18 @@ class DouyinExtractor(
       lower.contains("iesdouyin.com") ||
       lower.startsWith("douyin:") ||
       (trimmed.startsWith("MS4wLjABAAAA") && !trimmed.contains(" "))
+  }
+
+  override fun canHandleBareHandle(rawInput: String): Boolean {
+    val trimmed = rawInput.trim()
+    if (trimmed.isBlank()) return false
+    val lower = trimmed.lowercase()
+    if (lower.contains("tiktok.com") || lower.startsWith("tiktok:")) return false
+    return !trimmed.contains("://") &&
+      !trimmed.contains("/") &&
+      !trimmed.contains(":") &&
+      !trimmed.contains(" ") &&
+      trimmed.length in 1..100
   }
 
   override fun resolveProfile(
@@ -90,6 +103,20 @@ class DouyinExtractor(
     val handle = extractHandle(resolvedUrl)
     if (handle.isBlank()) {
       emit(ScanEvent.Failed(ErrorKind.PERMANENT, "Could not parse Douyin user or video from '$trimmed'", startCursor))
+      return@flow
+    }
+
+    val isSecUid = handle.startsWith("MS4wLjABAAAA")
+    if (!isSecUid && !resolvedUrl.contains("/user/", ignoreCase = true)) {
+      val encoded = URLEncoder.encode(handle, "UTF-8")
+      val searchUrl = "https://www.douyin.com/search/$encoded?source=normal_search&type=user"
+      emit(
+        ScanEvent.Log(
+          LogLevel.INFO,
+          "Searching Douyin account '$handle' in WebView — open the matching profile to import videos",
+        )
+      )
+      emit(ScanEvent.VerificationNeeded(searchUrl, startCursor))
       return@flow
     }
 
@@ -275,6 +302,9 @@ class DouyinExtractor(
     val atMatch = Regex("/@([^/?#]+)").find(trimmed)
     if (atMatch != null) {
       return atMatch.groupValues[1].trim()
+    }
+    if (!trimmed.contains("://") && !trimmed.contains("/")) {
+      return trimmed.removePrefix("@").substringBefore("?").trim()
     }
     return ""
   }

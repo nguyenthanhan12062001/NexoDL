@@ -2,13 +2,20 @@
 
 Official production releases. Beta releases are tracked separately in `CHANGELOG-BETA.md`.
 
+## [1.0.4] (versionCode 6) - 2026-12-05
+- **Channel:** `stable` | **Tag:** `v1.0.4` | **Status:** `draft`
+- Added explicit TikTok / Douyin platform selector chips in Scan with platform-specific input hints
+- Auto-detect and switch platform when pasting TikTok, Douyin, or MS4w... sec_uid links
+- Routed bare Douyin IDs/handles to Douyin user search WebView while preserving direct sec_uid profile loading
+- Added TikTok & Douyin platform badges on scanned profiles, download queue items, and saved channels
+
 ## [1.0.3] (versionCode 5) - 2026-12-05
 - **Channel:** `stable` | **Tag:** `v1.0.3` | **Status:** `draft`
 - Generalized multi-platform Extractor & WebView capture pipeline
-- Added Douyin (`douyin.com`, `v.douyin.com`, `iesdouyin.com`) video, photo note & profile support
-- Added HTTP Range resume via temporary `.part` cache before committing to MediaStore
-- Real-time in-memory `StateFlow` download progress with throttled 2s Room DB persistence
-- Automatic cleanup of temporary cache files & pending MediaStore entries on failure, deletion, or clear actions
+- Added Douyin (douyin.com, v.douyin.com, iesdouyin.com) video, photo note & profile support
+- Added HTTP Range resume via temporary cache before MediaStore commit
+- Throttled Room progress persistence paired with real-time StateFlow UI updates
+- Automatic cleanup of partial cache and pending MediaStore entries on failure, cancel, or deletion
 
 ## [1.0.2] (versionCode 4) - 2026-12-05
 - **Channel:** `stable` | **Tag:** `v1.0.2` | **Status:** `draft`

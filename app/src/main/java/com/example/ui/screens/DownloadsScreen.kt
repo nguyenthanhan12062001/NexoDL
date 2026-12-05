@@ -72,10 +72,12 @@ import coil.compose.AsyncImage
 import com.example.R
 import com.example.data.local.DownloadStatus
 import com.example.data.local.DownloadTaskEntity
+import com.example.extractor.PlatformType
 import com.example.ui.DownloadFilter
 import com.example.ui.DownloadSortOrder
 import com.example.ui.components.NexoEmptyState
 import com.example.ui.components.NexoScreenHeader
+import com.example.ui.components.StatusPillBadge
 import com.example.ui.components.formatFileBytes
 import com.example.ui.theme.NexoSpacing
 import com.example.ui.theme.NexoTheme
@@ -515,14 +517,24 @@ private fun DownloadTaskCard(
       )
 
       Column(modifier = Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(4.dp)) {
-        Text(
-          text = "@${task.channelHandle} • ${task.title}",
-          style = MaterialTheme.typography.bodyMedium,
-          fontWeight = FontWeight.SemiBold,
-          color = colors.textPrimary,
-          maxLines = 1,
-          overflow = TextOverflow.Ellipsis,
-        )
+        val taskPlatform = PlatformType.fromId(task.platformId)
+        Row(
+          verticalAlignment = Alignment.CenterVertically,
+          horizontalArrangement = Arrangement.spacedBy(6.dp),
+        ) {
+          StatusPillBadge(
+            text = taskPlatform.displayName,
+            tint = if (taskPlatform == PlatformType.DOUYIN) colors.warningAmber else colors.infoCyan,
+          )
+          Text(
+            text = "@${task.channelHandle} • ${task.title}",
+            style = MaterialTheme.typography.bodyMedium,
+            fontWeight = FontWeight.SemiBold,
+            color = colors.textPrimary,
+            maxLines = 1,
+            overflow = TextOverflow.Ellipsis,
+          )
+        }
 
         when (task.status) {
           DownloadStatus.DOWNLOADING -> {

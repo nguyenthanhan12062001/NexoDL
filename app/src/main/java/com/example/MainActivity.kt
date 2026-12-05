@@ -297,6 +297,7 @@ private fun NexoRootContent(viewModel: NexoViewModel) {
               clipboardSuggestion = clipboardSuggestion,
               onAcceptClipboard = { viewModel.acceptClipboardSuggestion(autoScan = true) },
               onDismissClipboard = viewModel::dismissClipboardSuggestion,
+              onSelectPlatform = viewModel::selectPlatform,
               onInputChange = viewModel::updateInputText,
               onScanModeChange = viewModel::setScanMode,
               onStartScan = { viewModel.startScan() },

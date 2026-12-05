@@ -94,6 +94,7 @@ import com.example.R
 import com.example.data.local.ViewLayoutMode
 import com.example.extractor.MediaPost
 import com.example.extractor.MediaType
+import com.example.extractor.PlatformType
 import com.example.extractor.ProfileSummary
 import com.example.extractor.ScanMode
 import com.example.ui.ScannerUiState
@@ -113,6 +114,7 @@ fun ScannerScreen(
   clipboardSuggestion: String? = null,
   onAcceptClipboard: () -> Unit = {},
   onDismissClipboard: () -> Unit = {},
+  onSelectPlatform: (PlatformType) -> Unit = {},
   onInputChange: (String) -> Unit,
   onScanModeChange: (ScanMode) -> Unit,
   onStartScan: () -> Unit,
@@ -263,12 +265,62 @@ fun ScannerScreen(
         border = BorderStroke(1.dp, colors.borderSubtle),
       ) {
         Column(modifier = Modifier.padding(NexoSpacing.sm)) {
+          Row(
+            modifier = Modifier.fillMaxWidth().padding(bottom = 8.dp),
+            verticalAlignment = Alignment.CenterVertically,
+            horizontalArrangement = Arrangement.spacedBy(8.dp),
+          ) {
+            Text(
+              text = stringResource(R.string.scan_platform_label),
+              style = MaterialTheme.typography.labelMedium,
+              color = colors.textSecondary,
+            )
+            PlatformType.entries.filter { it.isSupported }.forEach { platform ->
+              val selected = state.selectedPlatform == platform
+              FilterChip(
+                selected = selected,
+                onClick = { onSelectPlatform(platform) },
+                label = {
+                  Text(
+                    text = platform.displayName,
+                    style = MaterialTheme.typography.labelMedium,
+                    fontWeight = if (selected) FontWeight.SemiBold else FontWeight.Normal,
+                  )
+                },
+                colors =
+                  FilterChipDefaults.filterChipColors(
+                    selectedContainerColor =
+                      if (platform == PlatformType.DOUYIN) colors.warningAmber.copy(alpha = 0.22f)
+                      else colors.primary.copy(alpha = 0.24f),
+                    selectedLabelColor =
+                      if (platform == PlatformType.DOUYIN) colors.warningAmber
+                      else colors.primaryGlow,
+                    containerColor = colors.background,
+                    labelColor = colors.textSecondary,
+                  ),
+                border =
+                  FilterChipDefaults.filterChipBorder(
+                    enabled = true,
+                    selected = selected,
+                    borderColor = colors.borderSubtle,
+                    selectedBorderColor =
+                      if (platform == PlatformType.DOUYIN) colors.warningAmber else colors.primary,
+                  ),
+                modifier = Modifier.testTag("scan_platform_${platform.id}"),
+              )
+            }
+          }
+
+          val hintRes =
+            if (state.selectedPlatform == PlatformType.DOUYIN) R.string.scan_input_hint_douyin
+            else R.string.scan_input_hint_tiktok
+
           OutlinedTextField(
             value = state.inputText,
             onValueChange = onInputChange,
             placeholder = {
               Text(
-                text = stringResource(R.string.scan_input_hint),
+                text = stringResource(hintRes),
                 style = MaterialTheme.typography.bodyMedium,
                 color = colors.textMuted,
               )
@@ -576,11 +628,22 @@ private fun ProfileSummaryCard(
               )
             }
           }
-          Text(
-            text = "@${profile.handle}",
-            style = MaterialTheme.typography.bodyMedium,
-            color = colors.textSecondary,
-          )
+          Row(
+            verticalAlignment = Alignment.CenterVertically,
+            horizontalArrangement = Arrangement.spacedBy(6.dp),
+          ) {
+            StatusPillBadge(
+              text = profile.platform.displayName,
+              tint = if (profile.platform == PlatformType.DOUYIN) colors.warningAmber else colors.infoCyan,
+            )
+            Text(
+              text = "@${profile.handle}",
+              style = MaterialTheme.typography.bodyMedium,
+              color = colors.textSecondary,
+              maxLines = 1,
+              overflow = TextOverflow.Ellipsis,
+            )
+          }
         }
         Surface(
           onClick = onSaveChannel,

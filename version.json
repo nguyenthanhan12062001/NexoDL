@@ -5,12 +5,12 @@
   "activeChannel": "stable",
   "minimumSupportedVersionCode": 1,
   "stable": {
-    "versionName": "1.0.3",
-    "versionCode": 5,
-    "tag": "v1.0.3",
+    "versionName": "1.0.4",
+    "versionCode": 6,
+    "tag": "v1.0.4",
     "releaseDate": "2026-12-05",
     "status": "draft",
-    "releaseNotes": "Multi-platform extractor architecture with Douyin support, HTTP Range download resume, StateFlow live progress with throttled Room writes, and automatic temporary cache cleanup."
+    "releaseNotes": "Distinct TikTok and Douyin profile scanning with platform selector chips, auto-detection for pasted URLs, Douyin ID WebView search, and platform badges across Downloads & Channels."
   },
   "beta": {
     "versionName": "1.1.0-beta.1",
@@ -21,6 +21,20 @@
     "releaseNotes": "Beta channel baseline prepared for upcoming multi-platform extractor previews."
   },
   "versionHistory": [
+    {
+      "versionName": "1.0.4",
+      "versionCode": 6,
+      "channel": "stable",
+      "tag": "v1.0.4",
+      "releaseDate": "2026-12-05",
+      "status": "draft",
+      "releaseNotes": [
+        "Added explicit TikTok / Douyin platform selector chips in Scan with platform-specific input hints",
+        "Auto-detect and switch platform when pasting TikTok, Douyin, or MS4w... sec_uid links",
+        "Routed bare Douyin IDs/handles to Douyin user search WebView while preserving direct sec_uid profile loading",
+        "Added TikTok & Douyin platform badges on scanned profiles, download queue items, and saved channels"
+      ]
+    },
     {
       "versionName": "1.0.3",
       "versionCode": 5,

@@ -27,6 +27,9 @@
 
     <!-- Scanner Tab -->
     <string name="scan_input_hint">\@username, tiktok.com/\@..., or douyin.com / v.douyin.com/...</string>
+    <string name="scan_platform_label">Platform</string>
+    <string name="scan_input_hint_tiktok">\@username or tiktok.com/\@...</string>
+    <string name="scan_input_hint_douyin">Douyin ID / name, MS4w... UID, or v.douyin.com/...</string>
     <string name="scan_paste">Quick Paste</string>
     <string name="scan_start">Scan</string>
     <string name="scan_mode_latest_30">Latest 30</string>

@@ -94,6 +94,8 @@ interface PlatformExtractor {
 
   fun canHandle(rawInput: String): Boolean
 
+  fun canHandleBareHandle(rawInput: String): Boolean = false
+
   fun resolveProfile(
     rawInput: String,
     mode: ScanMode,

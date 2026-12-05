@@ -78,6 +78,7 @@ enum class DownloadSortOrder {
 
 data class ScannerUiState(
   val inputText: String = "",
+  val selectedPlatform: PlatformType = PlatformType.TIKTOK,
   val scanMode: ScanMode = ScanMode.LATEST_30,
   val isScanning: Boolean = false,
   val profile: ProfileSummary? = null,
@@ -231,8 +232,35 @@ class NexoViewModel(
     _activeTab.value = tab
   }
 
+  fun selectPlatform(platform: PlatformType) {
+    if (!platform.isSupported) return
+    _scannerState.update { it.copy(selectedPlatform = platform, errorMessage = null) }
+  }
+
+  private fun detectPlatformFromInput(rawInput: String): PlatformType? {
+    val trimmed = rawInput.trim()
+    if (trimmed.isBlank()) return null
+    val lower = trimmed.lowercase()
+    return when {
+      lower.contains("douyin.com") ||
+        lower.contains("iesdouyin.com") ||
+        lower.startsWith("douyin:") ||
+        (trimmed.startsWith("MS4wLjABAAAA") && !trimmed.contains(" ")) -> PlatformType.DOUYIN
+      lower.contains("tiktok.com") ||
+        lower.startsWith("tiktok:") -> PlatformType.TIKTOK
+      else -> null
+    }
+  }
+
   fun updateInputText(text: String) {
-    _scannerState.update { it.copy(inputText = text, errorMessage = null) }
+    val detected = detectPlatformFromInput(text)
+    _scannerState.update {
+      it.copy(
+        inputText = text,
+        selectedPlatform = detected ?: it.selectedPlatform,
+        errorMessage = null,
+      )
+    }
   }
 
   fun setScanMode(mode: ScanMode) {
@@ -246,8 +274,9 @@ class NexoViewModel(
     if (urlMatch != null && extractorRegistry.resolveExtractor(urlMatch) != null) {
       return urlMatch
     }
+    val preferred = _scannerState.value.selectedPlatform
     val handleMatch = Regex("@[A-Za-z0-9._]{2,40}").find(trimmed)?.value
-    if (handleMatch != null && extractorRegistry.resolveExtractor(handleMatch) != null) {
+    if (handleMatch != null && extractorRegistry.resolveExtractor(handleMatch, preferred) != null) {
       return handleMatch
     }
     return null
@@ -265,9 +294,16 @@ class NexoViewModel(
     _clipboardSuggestion.value = null
     lastDismissedClip = link
     _activeTab.value = MainTab.SCAN
-    _scannerState.update { it.copy(inputText = link, errorMessage = null) }
+    val detected = detectPlatformFromInput(link)
+    _scannerState.update {
+      it.copy(
+        inputText = link,
+        selectedPlatform = detected ?: it.selectedPlatform,
+        errorMessage = null,
+      )
+    }
     if (autoScan) {
-      startScan(link, _scannerState.value.scanMode)
+      startScan(link, _scannerState.value.scanMode, platformOverride = detected ?: _scannerState.value.selectedPlatform)
     }
   }
 
@@ -283,8 +319,15 @@ class NexoViewModel(
         _clipboardSuggestion.value = null
       }
       _activeTab.value = MainTab.SCAN
-      _scannerState.update { it.copy(inputText = urlMatch, errorMessage = null) }
-      startScan(urlMatch, _scannerState.value.scanMode)
+      val detected = detectPlatformFromInput(urlMatch)
+      _scannerState.update {
+        it.copy(
+          inputText = urlMatch,
+          selectedPlatform = detected ?: it.selectedPlatform,
+          errorMessage = null,
+        )
+      }
+      startScan(urlMatch, _scannerState.value.scanMode, platformOverride = detected ?: _scannerState.value.selectedPlatform)
     }
   }
 
@@ -293,6 +336,7 @@ class NexoViewModel(
     modeOverride: ScanMode? = null,
     resumeCursor: String = "0",
     autoApplyChannelRules: Boolean = false,
+    platformOverride: PlatformType? = null,
   ) {
     val rawInput = (inputOverride ?: _scannerState.value.inputText).trim()
     val mode = modeOverride ?: _scannerState.value.scanMode
@@ -306,9 +350,15 @@ class NexoViewModel(
       return
     }
 
-    val extractor = extractorRegistry.resolveExtractor(rawInput)
+    val activePlatform = platformOverride ?: detectPlatformFromInput(rawInput) ?: _scannerState.value.selectedPlatform
+    val extractor = extractorRegistry.resolveExtractor(rawInput, preferredPlatform = activePlatform)
     if (extractor == null) {
-      val msg = "Unrecognized profile/link format. Enter @username, a tiktok.com URL, or a douyin.com URL."
+      val msg =
+        if (activePlatform == PlatformType.DOUYIN) {
+          "Unrecognized Douyin profile/link format. Enter Douyin ID/name, MS4wLjABAAAA... UID, or a douyin.com / v.douyin.com URL."
+        } else {
+          "Unrecognized TikTok profile/link format. Enter @username or a tiktok.com URL."
+        }
       _scannerState.update { it.copy(errorMessage = msg) }
       liveBus.log(LogLevel.ERROR, msg)
       return
@@ -319,6 +369,7 @@ class NexoViewModel(
       _scannerState.update {
         it.copy(
           inputText = rawInput,
+          selectedPlatform = extractor.platform,
           scanMode = mode,
           isScanning = true,
           profile = null,
@@ -329,7 +380,7 @@ class NexoViewModel(
         )
       }
     } else {
-      _scannerState.update { it.copy(isScanning = true, errorMessage = null) }
+      _scannerState.update { it.copy(selectedPlatform = extractor.platform, isScanning = true, errorMessage = null) }
     }
 
     scanJob =
@@ -499,7 +550,7 @@ class NexoViewModel(
                       }
                     }
                   } else {
-                    startScan(rawInput, mode, event.resumeCursor, autoApplyChannelRules)
+                    startScan(rawInput, mode, event.resumeCursor, autoApplyChannelRules, extractor.platform)
                   }
                 }
               }
@@ -653,14 +704,17 @@ class NexoViewModel(
   }
 
   fun checkNewForChannel(channel: SavedChannelEntity) {
+    val platform = PlatformType.fromId(channel.platformId)
     _activeTab.value = MainTab.SCAN
+    _scannerState.update { it.copy(selectedPlatform = platform, errorMessage = null) }
     val targetInput =
-      if (channel.platformId == PlatformType.DOUYIN.id) "douyin:${channel.channelHandle}"
+      if (platform == PlatformType.DOUYIN) "douyin:${channel.channelHandle}"
       else "@${channel.channelHandle}"
     startScan(
       inputOverride = targetInput,
       modeOverride = ScanMode.LATEST_30,
       autoApplyChannelRules = true,
+      platformOverride = platform,
     )
   }
 

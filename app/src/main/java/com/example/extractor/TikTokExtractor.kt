@@ -43,8 +43,27 @@ class TikTokExtractor(
       return false
     }
     return lower.contains("tiktok.com") ||
-      (trimmed.startsWith("@") && !trimmed.contains(" ") && !trimmed.contains(":")) ||
-      (!trimmed.contains("://") && !trimmed.contains("/") && !trimmed.contains(":") && trimmed.length in 2..40 && !trimmed.contains(" "))
+      lower.startsWith("tiktok:") ||
+      canHandleBareHandle(trimmed)
+  }
+
+  override fun canHandleBareHandle(rawInput: String): Boolean {
+    val t = rawInput.trim()
+    if (t.isBlank()) return false
+    val lower = t.lowercase()
+    if (
+      lower.contains("douyin.com") ||
+      lower.contains("iesdouyin.com") ||
+      lower.startsWith("douyin:") ||
+      t.startsWith("MS4wLjABAAAA")
+    ) {
+      return false
+    }
+    return !t.contains("://") &&
+      !t.contains("/") &&
+      !t.contains(":") &&
+      !t.contains(" ") &&
+      t.length in 2..40
   }
 
   override fun resolveProfile(
@@ -214,7 +233,8 @@ class TikTokExtractor(
   }
 
   internal fun extractHandle(input: String): String {
-    val cleaned = input.trim().substringBefore("?").trimEnd('/')
+    val trimmed = input.trim().removePrefix("tiktok:").removePrefix("TIKTOK:")
+    val cleaned = trimmed.substringBefore("?").trimEnd('/')
     val atIndex = cleaned.indexOf('@')
     if (atIndex >= 0) {
       return cleaned.substring(atIndex + 1).substringBefore('/').trim()
