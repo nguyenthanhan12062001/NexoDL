@@ -71,10 +71,29 @@ def validate_yaml_structure(path: Path) -> list[str]:
     return errors
 
 
+VALID_BUILTIN_SHELLS = {"bash", "sh", "cmd", "powershell", "pwsh"}
+
+
+def validate_shell_options(path: Path, text: str) -> list[str]:
+    errors: list[str] = []
+    for lineno, line in enumerate(text.splitlines(), start=1):
+        m = re.match(r"^\s*shell:\s*['\"]?([^'\"#]+?)['\"]?\s*(?:#.*)?$", line)
+        if not m:
+            continue
+        shell_val = m.group(1).strip()
+        if shell_val not in VALID_BUILTIN_SHELLS and "{0}" not in shell_val:
+            errors.append(
+                f"{path}:{lineno}: invalid GitHub Actions shell '{shell_val}' "
+                "(must be bash/sh/cmd/powershell/pwsh or a format string with '{0}')"
+            )
+    return errors
+
+
 def inspect_workflow_file(path: Path) -> tuple[list[str], list[str], dict[str, Any]]:
     errors = validate_yaml_structure(path)
     warnings: list[str] = []
     text = path.read_text(encoding="utf-8")
+    errors.extend(validate_shell_options(path, text))
 
     has_name = bool(re.search(r"^name:\s*\S+", text, re.MULTILINE))
     has_on = bool(re.search(r"^on:\s*", text, re.MULTILINE))
@@ -131,6 +150,7 @@ def inspect_workflow_file(path: Path) -> tuple[list[str], list[str], dict[str, A
 def inspect_action_file(path: Path) -> list[str]:
     errors = validate_yaml_structure(path)
     text = path.read_text(encoding="utf-8")
+    errors.extend(validate_shell_options(path, text))
     for legacy in LEGACY_NODE_RUNTIMES:
         if re.search(rf"using:\s*['\"]?{legacy}['\"]?", text):
             errors.append(f"{path}: composite/shell or node24 required; legacy '{legacy}' runtime is deprecated")

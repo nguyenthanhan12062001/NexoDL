@@ -19,7 +19,7 @@ runs:
   using: "composite"
   steps:
     - name: Emit build provenance metadata
-      shell: python3
+      shell: bash
       env:
         WF_FILE: ${{ inputs.workflow_file }}
         APP_CHANNEL: ${{ inputs.channel }}
@@ -31,6 +31,7 @@ runs:
         RUN_NUMBER: ${{ github.run_number }}
         WORKFLOW_REF: ${{ github.workflow_ref }}
       run: |
+        python3 - <<'PY'
         import hashlib, json, os
         from datetime import datetime, timezone
         from pathlib import Path
@@ -91,3 +92,4 @@ runs:
             encoding="utf-8",
         )
         print(f"Wrote provenance to {os.environ['OUT_PATH']}")
+        PY

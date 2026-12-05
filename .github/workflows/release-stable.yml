@@ -50,8 +50,9 @@ jobs:
 
       - name: Verify Stable tag isolation & extract release metadata
         id: check
-        shell: python3
+        shell: bash
         run: |
+          python3 - <<'PY'
           import json, os, sys
           data = json.load(open("version.json", encoding="utf-8"))
           st = data["stable"]
@@ -65,6 +66,7 @@ jobs:
               fh.write(f"version_name={st['versionName']}\n")
               fh.write(f"version_code={st['versionCode']}\n")
               fh.write(f"release_tag={st['tag']}\n")
+          PY
 
   build-stable:
     name: Build Stable Release Artifacts
@@ -115,6 +117,16 @@ jobs:
             exit 1
           fi
 
+      - name: Stage release artifacts for upload
+        shell: bash
+        run: |
+          mkdir -p release-assets
+          find dist -type f \( -name '*.apk' -o -name '*.aab' -o -name 'build-provenance.json' \) -exec cp {} release-assets/ \;
+          if ! ls release-assets/*.apk >/dev/null 2>&1; then
+            echo "ERROR: No APK found in downloaded build artifacts."
+            exit 1
+          fi
+
       - name: Publish Stable GitHub Release (Latest)
         uses: softprops/action-gh-release@v2
         with:
@@ -125,6 +137,4 @@ jobs:
           make_latest: "true"
           fail_on_unmatched_files: true
           files: |
-            dist/**/*.apk
-            dist/**/*.aab
-            dist/build-provenance.json
+            release-assets/*

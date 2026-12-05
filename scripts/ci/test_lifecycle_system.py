@@ -226,6 +226,16 @@ class LifecycleSystemTests(unittest.TestCase):
             self.assertIn("v1.0.0", tags)
             self.assertIn("v1.1.0-beta.1", tags)
 
+            # Invalid GitHub Actions shell like `shell: python3` must be blocked
+            stable_wf = repo / ".github/workflows/release-stable.yml"
+            stable_wf.write_text(
+                stable_wf.read_text(encoding="utf-8").replace("shell: bash", "shell: python3", 1),
+                encoding="utf-8",
+            )
+            bad_shell = run_py(VALIDATE_WORKFLOWS, repo, "--root", str(repo))
+            self.assertNotEqual(bad_shell.returncode, 0)
+            self.assertIn("invalid GitHub Actions shell", bad_shell.stderr)
+
 
 if __name__ == "__main__":
     unittest.main(verbosity=2)

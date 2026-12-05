@@ -49,8 +49,9 @@ jobs:
 
       - name: Verify Beta tag isolation & extract release metadata
         id: check
-        shell: python3
+        shell: bash
         run: |
+          python3 - <<'PY'
           import json, os, sys
           data = json.load(open("version.json", encoding="utf-8"))
           beta = data["beta"]
@@ -64,6 +65,7 @@ jobs:
               fh.write(f"version_name={beta['versionName']}\n")
               fh.write(f"version_code={beta['versionCode']}\n")
               fh.write(f"release_tag={beta['tag']}\n")
+          PY
 
   build-beta:
     name: Build Beta Release Artifacts
