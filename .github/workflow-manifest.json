@@ -45,6 +45,11 @@
       "purpose": "Audits CI/CD YAML changes, detects breaking workflow diffs, and enforces Node 24 readiness.",
       "triggers": ["pull_request", "push", "workflow_dispatch"],
       "permissions": ["contents:read"]
+    },
+    "rust-android.yml": {
+      "purpose": "Builds and commits compiled Rust JNI native libraries (.so) for Android ABIs to repository.",
+      "triggers": ["push", "workflow_dispatch"],
+      "permissions": ["contents:write"]
     }
   },
   "milestones": [
