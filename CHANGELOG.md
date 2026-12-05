@@ -2,6 +2,11 @@
 
 Official production releases. Beta releases are tracked separately in `CHANGELOG-BETA.md`.
 
+## [1.0.9] (versionCode 11) - 2026-12-05
+- **Channel:** `stable` | **Tag:** `v1.0.9` | **Status:** `draft`
+- Added unknown app install permission (`REQUEST_INSTALL_PACKAGES`) for seamless in-app updates
+- Implemented automatic APK installation upon download completion (`DownloadManager.ACTION_DOWNLOAD_COMPLETE`) so users only need to press Install
+
 ## [1.0.8] (versionCode 10) - 2026-12-05
 - **Channel:** `stable` | **Tag:** `v1.0.8` | **Status:** `draft`
 - Optimized vertical swipe distance threshold (`snapPositionalThreshold = 0.15f`) in video player for effortless gesture navigation

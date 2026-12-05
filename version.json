@@ -5,12 +5,12 @@
   "activeChannel": "stable",
   "minimumSupportedVersionCode": 1,
   "stable": {
-    "versionName": "1.0.8",
-    "versionCode": 10,
-    "tag": "v1.0.8",
+    "versionName": "1.0.9",
+    "versionCode": 11,
+    "tag": "v1.0.9",
     "releaseDate": "2026-12-05",
     "status": "draft",
-    "releaseNotes": "Optimized vertical swipe threshold in video player for effortless gesture navigation and complete UI layout component re-architecture."
+    "releaseNotes": "Added unknown app install permission and automatic APK installation upon download completion."
   },
   "beta": {
     "versionName": "1.1.0-beta.1",
@@ -21,6 +21,18 @@
     "releaseNotes": "Beta channel baseline prepared for upcoming multi-platform extractor previews."
   },
   "versionHistory": [
+    {
+      "versionName": "1.0.9",
+      "versionCode": 11,
+      "channel": "stable",
+      "tag": "v1.0.9",
+      "releaseDate": "2026-12-05",
+      "status": "draft",
+      "releaseNotes": [
+        "Added unknown app install permission (REQUEST_INSTALL_PACKAGES) for seamless in-app updates",
+        "Implemented automatic APK installation upon download completion so users only need to press Install"
+      ]
+    },
     {
       "versionName": "1.0.8",
       "versionCode": 10,

@@ -11,8 +11,8 @@ class ExampleUnitTest {
   @Test
   fun buildConfigMatchesVersionManifest() {
     assertEquals("com.an.nexo.download", BuildConfig.APPLICATION_ID)
-    assertEquals("1.0.8", BuildConfig.VERSION_NAME)
-    assertEquals(10, BuildConfig.VERSION_CODE)
+    assertEquals("1.0.9", BuildConfig.VERSION_NAME)
+    assertEquals(11, BuildConfig.VERSION_CODE)
     assertEquals("stable", BuildConfig.APP_CHANNEL)
     assertEquals(1, BuildConfig.MIN_SUPPORTED_VERSION_CODE)
   }

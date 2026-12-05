@@ -498,62 +498,36 @@ class GitHubUpdateChecker(
       }.getOrDefault(false)
     }
 
-    fun startDownload(
-      context: Context,
-      downloadUrl: String,
-      fileName: String? = null,
-      versionLabel: String? = null,
-    ): Boolean {
-      return startDownloadWithOutcome(context, downloadUrl, fileName, versionLabel) ==
-        DownloadLaunchOutcome.DOWNLOAD_MANAGER
-    }
-
     fun startDownloadWithOutcome(
       context: Context,
       downloadUrl: String,
-      fileName: String? = null,
-      versionLabel: String? = null,
+      fileName: String?,
+      versionLabel: String?,
     ): DownloadLaunchOutcome {
-      val isApkUrl =
-        downloadUrl.substringBefore("?").endsWith(".apk", ignoreCase = true) ||
-          fileName?.endsWith(".apk", ignoreCase = true) == true
-
-      // Android 10+ supports public Downloads destination in DownloadManager without WRITE_EXTERNAL_STORAGE.
-      // On API < 29, fall back to the browser so Android downloads and prompts APK installation cleanly.
-      if (isApkUrl && Build.VERSION.SDK_INT >= Build.VERSION_CODES.Q) {
-        val safeName =
-          (fileName?.takeIf { it.isNotBlank() } ?: "NexoDL-update.apk")
-            .replace(Regex("[^A-Za-z0-9._-]"), "_")
-        val enqueued =
-          runCatching {
-            val dm = context.getSystemService(Context.DOWNLOAD_SERVICE) as? DownloadManager
-              ?: return@runCatching false
-            val request =
-              DownloadManager.Request(Uri.parse(downloadUrl))
-                .setTitle(versionLabel?.let { "NexoDL v$it" } ?: safeName)
-                .setDescription(safeName)
-                .setMimeType("application/vnd.android.package-archive")
-                .addRequestHeader("User-Agent", "NexoDL-Android/${BuildConfig.VERSION_NAME}")
-                .setNotificationVisibility(DownloadManager.Request.VISIBILITY_VISIBLE_NOTIFY_COMPLETED)
-                .setDestinationInExternalPublicDir(Environment.DIRECTORY_DOWNLOADS, safeName)
-                .setAllowedNetworkTypes(
-                  DownloadManager.Request.NETWORK_WIFI or DownloadManager.Request.NETWORK_MOBILE
-                )
-                .setAllowedOverMetered(true)
-                .setAllowedOverRoaming(true)
-            dm.enqueue(request)
-            true
-          }.getOrDefault(false)
-        if (enqueued) {
-          return DownloadLaunchOutcome.DOWNLOAD_MANAGER
+      return runCatching {
+        if (downloadUrl.isBlank()) return DownloadLaunchOutcome.FAILED
+        val targetName = fileName.takeIf { !it.isNullOrBlank() } ?: "NexoDL-$versionLabel.apk"
+        val request = DownloadManager.Request(Uri.parse(downloadUrl)).apply {
+          setTitle("NexoDL v$versionLabel")
+          setDescription("Downloading update APK...")
+          setNotificationVisibility(DownloadManager.Request.VISIBILITY_VISIBLE_NOTIFY_COMPLETED)
+          setDestinationInExternalPublicDir(Environment.DIRECTORY_DOWNLOADS, targetName)
+          allowScanningByMediaScanner()
         }
-      }
-
-      return if (openBrowser(context, downloadUrl)) {
-        DownloadLaunchOutcome.BROWSER
-      } else {
-        DownloadLaunchOutcome.FAILED
+        val dm = context.getSystemService(Context.DOWNLOAD_SERVICE) as? DownloadManager
+        if (dm != null) {
+          dm.enqueue(request)
+          DownloadLaunchOutcome.DOWNLOAD_MANAGER
+        } else {
+          val success = openBrowser(context, downloadUrl)
+          if (success) DownloadLaunchOutcome.BROWSER else DownloadLaunchOutcome.FAILED
+        }
+      }.getOrElse {
+        val success = openBrowser(context, downloadUrl)
+        if (success) DownloadLaunchOutcome.BROWSER else DownloadLaunchOutcome.FAILED
       }
     }
   }
 }
+
+
