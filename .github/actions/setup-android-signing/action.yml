@@ -1,0 +1,49 @@
+name: "Setup Android Release Signing"
+description: "Decodes keystore and exports release signing environment variables without legacy Node 20 runtime"
+inputs:
+  keystore_base64:
+    description: "Base64-encoded release JKS keystore"
+    required: false
+    default: ""
+  store_password:
+    description: "Keystore store password"
+    required: false
+    default: ""
+  key_password:
+    description: "Keystore key password"
+    required: false
+    default: ""
+  key_alias:
+    description: "Keystore key alias"
+    required: false
+    default: "upload"
+outputs:
+  signing_configured:
+    description: "true when release signing keystore and passwords are available"
+    value: ${{ steps.setup.outputs.signing_configured }}
+runs:
+  using: "composite"
+  steps:
+    - name: Decode release keystore and export signing env
+      id: setup
+      shell: bash
+      env:
+        INPUT_KEYSTORE_B64: ${{ inputs.keystore_base64 }}
+        INPUT_STORE_PW: ${{ inputs.store_password }}
+        INPUT_KEY_PW: ${{ inputs.key_password }}
+        INPUT_KEY_ALIAS: ${{ inputs.key_alias }}
+      run: |
+        set -euo pipefail
+        if [[ -z "${INPUT_KEYSTORE_B64}" || -z "${INPUT_STORE_PW}" || -z "${INPUT_KEY_PW}" ]]; then
+          echo "signing_configured=false" >> "$GITHUB_OUTPUT"
+          echo "Release signing secrets not fully provided; skipping release keystore setup."
+          exit 0
+        fi
+        KEYSTORE_FILE="${RUNNER_TEMP}/nexo-release-key.jks"
+        printf '%s' "${INPUT_KEYSTORE_B64}" | tr -d '\n\r ' | base64 --decode > "${KEYSTORE_FILE}"
+        echo "KEYSTORE_PATH=${KEYSTORE_FILE}" >> "$GITHUB_ENV"
+        echo "STORE_PASSWORD=${INPUT_STORE_PW}" >> "$GITHUB_ENV"
+        echo "KEY_PASSWORD=${INPUT_KEY_PW}" >> "$GITHUB_ENV"
+        echo "KEY_ALIAS=${INPUT_KEY_ALIAS:-upload}" >> "$GITHUB_ENV"
+        echo "signing_configured=true" >> "$GITHUB_OUTPUT"
+        echo "Configured release keystore at ${KEYSTORE_FILE} for alias ${INPUT_KEY_ALIAS:-upload}."

@@ -1,0 +1,51 @@
+{
+  "schemaVersion": 1,
+  "appName": "NexoDL",
+  "applicationId": "com.an.nexo.download",
+  "activeChannel": "stable",
+  "minimumSupportedVersionCode": 1,
+  "stable": {
+    "versionName": "1.0.0",
+    "versionCode": 1,
+    "tag": "v1.0.0",
+    "releaseDate": "2026-12-05",
+    "status": "draft",
+    "releaseNotes": "Initial NexoDL release with TikTok profile batch scanning, smart auto-retry download center, built-in media library and player, storage manager, bilingual UI, and onboarding discovery."
+  },
+  "beta": {
+    "versionName": "1.1.0-beta.1",
+    "versionCode": 2,
+    "tag": "v1.1.0-beta.1",
+    "releaseDate": "2026-12-05",
+    "status": "draft",
+    "releaseNotes": "Beta channel baseline prepared for upcoming multi-platform extractor previews."
+  },
+  "versionHistory": [
+    {
+      "versionName": "1.0.0",
+      "versionCode": 1,
+      "channel": "stable",
+      "tag": "v1.0.0",
+      "releaseDate": "2026-12-05",
+      "status": "draft",
+      "releaseNotes": [
+        "Batch TikTok profile & single-link downloader without watermark",
+        "4-tab workspace: Scan, Downloads, Library, Channels",
+        "Smart auto-retry with network recovery and hidden Captcha WebView popup",
+        "Built-in media library, video player, album organizer, and storage manager",
+        "Bilingual (English/Vietnamese) UI with first-launch Onboarding & Feature Discovery"
+      ]
+    },
+    {
+      "versionName": "1.1.0-beta.1",
+      "versionCode": 2,
+      "channel": "beta",
+      "tag": "v1.1.0-beta.1",
+      "releaseDate": "2026-12-05",
+      "status": "draft",
+      "releaseNotes": [
+        "Beta channel initialized independently from Stable"
+      ]
+    }
+  ]
+}

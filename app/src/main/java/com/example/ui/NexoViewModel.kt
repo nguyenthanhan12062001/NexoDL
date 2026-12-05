@@ -1,0 +1,747 @@
+package com.example.ui
+
+import androidx.lifecycle.ViewModel
+import androidx.lifecycle.ViewModelProvider
+import androidx.lifecycle.viewModelScope
+import com.example.NexoDlApp
+import com.example.data.local.AppLanguage
+import com.example.data.local.AppPreferences
+import com.example.data.local.AudioMode
+import com.example.data.local.DownloadStatus
+import com.example.data.local.DownloadTaskEntity
+import com.example.data.local.DownloadedMediaEntity
+import com.example.data.local.FolderOrganizationMode
+import com.example.data.local.SavedChannelEntity
+import com.example.data.local.UserPreferencesRepository
+import com.example.data.local.ViewLayoutMode
+import com.example.data.repository.NexoRepository
+import com.example.download.CaptchaPrompt
+import com.example.download.DownloadEngine
+import com.example.download.LiveActivityBannerState
+import com.example.download.LiveActivityBus
+import com.example.download.LiveActivityMode
+import com.example.download.MediaStorageHelper
+import com.example.extractor.ErrorKind
+import com.example.extractor.ExtractorRegistry
+import com.example.extractor.LogLevel
+import com.example.extractor.MediaPost
+import com.example.extractor.PlatformType
+import com.example.extractor.ProfileSummary
+import com.example.extractor.ScanEvent
+import com.example.extractor.ScanMode
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.Job
+import kotlinx.coroutines.flow.MutableStateFlow
+import kotlinx.coroutines.flow.SharingStarted
+import kotlinx.coroutines.flow.StateFlow
+import kotlinx.coroutines.flow.asStateFlow
+import kotlinx.coroutines.flow.catch
+import kotlinx.coroutines.flow.combine
+import kotlinx.coroutines.flow.first
+import kotlinx.coroutines.flow.stateIn
+import kotlinx.coroutines.flow.update
+import kotlinx.coroutines.launch
+import kotlinx.coroutines.withContext
+
+enum class MainTab(val route: String) {
+  SCAN("scan"),
+  DOWNLOADS("downloads"),
+  LIBRARY("library"),
+  CHANNELS("channels"),
+}
+
+enum class DownloadFilter {
+  ALL,
+  ACTIVE,
+  QUEUED,
+  COMPLETED,
+  FAILED,
+  PAUSED,
+}
+
+data class ScannerUiState(
+  val inputText: String = "",
+  val scanMode: ScanMode = ScanMode.LATEST_30,
+  val isScanning: Boolean = false,
+  val profile: ProfileSummary? = null,
+  val videos: List<MediaPost> = emptyList(),
+  val selectedIds: Set<String> = emptySet(),
+  val errorMessage: String? = null,
+  val lastResumeCursor: String = "0",
+)
+
+data class ChannelStorageStat(
+  val channelHandle: String,
+  val fileCount: Int,
+  val totalBytes: Long,
+)
+
+data class StorageOverviewState(
+  val totalDownloadedBytes: Long = 0L,
+  val totalFileCount: Int = 0,
+  val deviceFreeBytes: Long = 0L,
+  val deviceTotalBytes: Long = 0L,
+  val byChannel: List<ChannelStorageStat> = emptyList(),
+  val duplicateIds: Set<String> = emptySet(),
+)
+
+class NexoViewModel(
+  private val repository: NexoRepository,
+  private val prefsRepo: UserPreferencesRepository,
+  private val extractorRegistry: ExtractorRegistry,
+  private val downloadEngine: DownloadEngine,
+  private val storageHelper: MediaStorageHelper,
+  private val liveBus: LiveActivityBus,
+) : ViewModel() {
+
+  private val _scannerState = MutableStateFlow(ScannerUiState())
+  val scannerState: StateFlow<ScannerUiState> = _scannerState.asStateFlow()
+
+  private val _activeTab = MutableStateFlow(MainTab.SCAN)
+  val activeTab: StateFlow<MainTab> = _activeTab.asStateFlow()
+
+  private val _downloadFilter = MutableStateFlow(DownloadFilter.ALL)
+  val downloadFilter: StateFlow<DownloadFilter> = _downloadFilter.asStateFlow()
+
+  private val _toastMessage = MutableStateFlow<String?>(null)
+  val toastMessage: StateFlow<String?> = _toastMessage.asStateFlow()
+
+  val preferences: StateFlow<AppPreferences> =
+    prefsRepo.preferences.stateIn(viewModelScope, SharingStarted.Eagerly, AppPreferences())
+
+  val downloadTasks: StateFlow<List<DownloadTaskEntity>> =
+    repository.downloadTasks.stateIn(viewModelScope, SharingStarted.WhileSubscribed(5000), emptyList())
+
+  val downloadedMedia: StateFlow<List<DownloadedMediaEntity>> =
+    repository.downloadedMedia.stateIn(viewModelScope, SharingStarted.WhileSubscribed(5000), emptyList())
+
+  val savedChannels: StateFlow<List<SavedChannelEntity>> =
+    repository.savedChannels.stateIn(viewModelScope, SharingStarted.WhileSubscribed(5000), emptyList())
+
+  val downloadedTikTokIds: StateFlow<Set<String>> =
+    repository.observeDownloadedIds(PlatformType.TIKTOK)
+      .combine(MutableStateFlow(Unit)) { list, _ -> list.toSet() }
+      .stateIn(viewModelScope, SharingStarted.WhileSubscribed(5000), emptySet())
+
+  val liveBanner: StateFlow<LiveActivityBannerState> = liveBus.banner
+  val liveLogs = liveBus.logs
+  val captchaPrompt: StateFlow<CaptchaPrompt?> = downloadEngine.captchaPrompt
+
+  val storageOverview: StateFlow<StorageOverviewState> =
+    downloadedMedia
+      .combine(MutableStateFlow(Unit)) { media, _ ->
+        val grouped = media.groupBy { it.channelHandle }
+        val channelStats =
+          grouped.entries
+            .map { (handle, items) ->
+              ChannelStorageStat(
+                channelHandle = handle,
+                fileCount = items.size,
+                totalBytes = items.sumOf { it.fileSizeBytes },
+              )
+            }
+            .sortedByDescending { it.totalBytes }
+
+        // Detect duplicates sharing the same platform+externalId+mediaType or identical channel+size+duration
+        val seenKeys = mutableSetOf<String>()
+        val dupes = mutableSetOf<String>()
+        media.sortedByDescending { it.downloadedAt }.forEach { item ->
+          val key = "${item.platformId}:${item.externalId}:${item.mediaType.name}"
+          val fuzzyKey = "${item.channelHandle}:${item.fileSizeBytes}:${item.durationSec}:${item.mediaType.name}"
+          if (!seenKeys.add(key) || (item.fileSizeBytes > 0 && !seenKeys.add(fuzzyKey))) {
+            dupes.add(item.id)
+          }
+        }
+
+        StorageOverviewState(
+          totalDownloadedBytes = media.sumOf { it.fileSizeBytes },
+          totalFileCount = media.size,
+          deviceFreeBytes = storageHelper.getDeviceFreeBytes(),
+          deviceTotalBytes = storageHelper.getDeviceTotalBytes(),
+          byChannel = channelStats,
+          duplicateIds = dupes,
+        )
+      }
+      .stateIn(viewModelScope, SharingStarted.WhileSubscribed(5000), StorageOverviewState())
+
+  private var scanJob: Job? = null
+
+  fun selectTab(tab: MainTab) {
+    _activeTab.value = tab
+  }
+
+  fun updateInputText(text: String) {
+    _scannerState.update { it.copy(inputText = text, errorMessage = null) }
+  }
+
+  fun setScanMode(mode: ScanMode) {
+    _scannerState.update { it.copy(scanMode = mode) }
+  }
+
+  fun handleSharedLink(rawText: String) {
+    val urlMatch = Regex("https?://\\S+").find(rawText)?.value ?: rawText.trim()
+    if (urlMatch.isNotBlank()) {
+      _activeTab.value = MainTab.SCAN
+      _scannerState.update { it.copy(inputText = urlMatch, errorMessage = null) }
+      startScan(urlMatch, _scannerState.value.scanMode)
+    }
+  }
+
+  fun startScan(
+    inputOverride: String? = null,
+    modeOverride: ScanMode? = null,
+    resumeCursor: String = "0",
+    autoApplyChannelRules: Boolean = false,
+  ) {
+    val rawInput = (inputOverride ?: _scannerState.value.inputText).trim()
+    val mode = modeOverride ?: _scannerState.value.scanMode
+    if (rawInput.isBlank()) return
+
+    val unsupported = extractorRegistry.detectUnsupportedPlatform(rawInput)
+    if (unsupported != null) {
+      val msg = "${unsupported.displayName} extractor is registered for upcoming expansion (TikTok active now)."
+      _scannerState.update { it.copy(errorMessage = msg) }
+      liveBus.log(LogLevel.WARNING, msg)
+      return
+    }
+
+    val extractor = extractorRegistry.resolveExtractor(rawInput)
+    if (extractor == null) {
+      val msg = "Unrecognized profile/link format. Enter @username or a tiktok.com URL."
+      _scannerState.update { it.copy(errorMessage = msg) }
+      liveBus.log(LogLevel.ERROR, msg)
+      return
+    }
+
+    scanJob?.cancel()
+    if (resumeCursor == "0") {
+      _scannerState.update {
+        it.copy(
+          inputText = rawInput,
+          scanMode = mode,
+          isScanning = true,
+          profile = null,
+          videos = emptyList(),
+          selectedIds = emptySet(),
+          errorMessage = null,
+          lastResumeCursor = "0",
+        )
+      }
+    } else {
+      _scannerState.update { it.copy(isScanning = true, errorMessage = null) }
+    }
+
+    scanJob =
+      viewModelScope.launch {
+        val prefs = prefsRepo.preferences.first()
+        var currentProfile: ProfileSummary? = _scannerState.value.profile
+        val existingIds = downloadedTikTokIds.value
+        var savedChannelRules: SavedChannelEntity? = null
+
+        extractor
+          .resolveProfile(
+            rawInput = rawInput,
+            mode = mode,
+            startCursor = resumeCursor,
+            scanDelayMs = prefs.scanDelayMs,
+          )
+          .catch { err ->
+            if (err is kotlin.coroutines.cancellation.CancellationException) throw err
+            val msg = err.message ?: "Scan failed unexpectedly"
+            _scannerState.update { it.copy(isScanning = false, errorMessage = msg) }
+            liveBus.log(LogLevel.ERROR, "Scan error: $msg")
+            liveBus.updateBanner(
+              LiveActivityBannerState(
+                mode = LiveActivityMode.ERROR,
+                title = "Scan stopped",
+                subtitle = msg,
+                canRetry = true,
+              )
+            )
+          }
+          .collect { event ->
+            when (event) {
+              is ScanEvent.Log -> liveBus.log(event.level, event.message)
+
+              is ScanEvent.ProfileLoaded -> {
+                currentProfile = event.profile
+                savedChannelRules =
+                  repository.getChannelById("${event.profile.platform.id}:${event.profile.handle}")
+                _scannerState.update { it.copy(profile = event.profile) }
+                liveBus.updateBanner(
+                  LiveActivityBannerState(
+                    mode = LiveActivityMode.SCANNING,
+                    title = "Scanning @${event.profile.handle}…",
+                    subtitle = event.profile.displayName,
+                    progressFraction = null,
+                    canStop = true,
+                  )
+                )
+              }
+
+              is ScanEvent.PageLoaded -> {
+                val filteredByRules =
+                  if (autoApplyChannelRules && savedChannelRules != null) {
+                    applyRulesFilter(event.posts, savedChannelRules!!, existingIds)
+                  } else {
+                    emptyList()
+                  }
+
+                _scannerState.update { state ->
+                  val merged = (state.videos + event.posts).distinctBy { it.externalId }
+                  val newSelected =
+                    if (autoApplyChannelRules && savedChannelRules != null) {
+                      state.selectedIds + filteredByRules.map { it.externalId }
+                    } else {
+                      state.selectedIds
+                    }
+                  state.copy(
+                    videos = merged,
+                    selectedIds = newSelected,
+                    lastResumeCursor = event.nextCursor,
+                  )
+                }
+
+                val total = _scannerState.value.videos.size
+                liveBus.updateBanner(
+                  LiveActivityBannerState(
+                    mode = LiveActivityMode.SCANNING,
+                    title = "Page ${event.pageIndex} • $total videos found",
+                    subtitle = "@${currentProfile?.handle.orEmpty()}",
+                    progressFraction = null,
+                    canStop = true,
+                  )
+                )
+
+                if (autoApplyChannelRules && savedChannelRules?.autoDownloadNew == true && filteredByRules.isNotEmpty()) {
+                  repository.enqueuePosts(
+                    posts = filteredByRules,
+                    preferHd = savedChannelRules!!.preferHd,
+                    audioMode = savedChannelRules!!.audioMode,
+                  )
+                  downloadEngine.kickScheduler()
+                  liveBus.log(
+                    LogLevel.SUCCESS,
+                    "Auto-queued ${filteredByRules.size} new videos per @${savedChannelRules!!.channelHandle} rules",
+                  )
+                }
+              }
+
+              is ScanEvent.CoolingDown -> {
+                liveBus.updateBanner(
+                  LiveActivityBannerState(
+                    mode = LiveActivityMode.SCANNING,
+                    title = "Scanning page ${event.pageIndex} • ${event.totalFound} videos (cooldown ${event.delayMs}ms)…",
+                    subtitle = "@${currentProfile?.handle.orEmpty()}",
+                    progressFraction = null,
+                    canStop = true,
+                  )
+                )
+              }
+
+              is ScanEvent.VerificationNeeded -> {
+                _scannerState.update {
+                  it.copy(isScanning = false, lastResumeCursor = event.resumeCursor)
+                }
+                downloadEngine.requestCaptchaPopup(
+                  CaptchaPrompt(
+                    platform = extractor.platform,
+                    challengeUrl = event.challengeUrl,
+                    sourceLabel = "@${currentProfile?.handle ?: rawInput}",
+                  )
+                ) { extractedJson ->
+                  val parsed =
+                    if (extractor is com.example.extractor.TikTokExtractor) {
+                      extractor.parseWebViewPayload(extractedJson, currentProfile?.handle ?: rawInput)
+                    } else {
+                      null
+                    }
+                  val extractedProfile = parsed?.first
+                  val extractedPosts = parsed?.second.orEmpty()
+                  if (extractedPosts.isNotEmpty()) {
+                    viewModelScope.launch {
+                      val activeProfile = extractedProfile ?: currentProfile
+                      if (activeProfile != null) {
+                        savedChannelRules =
+                          repository.getChannelById("${activeProfile.platform.id}:${activeProfile.handle}")
+                      }
+                      val filteredByRules =
+                        if (autoApplyChannelRules && savedChannelRules != null) {
+                          applyRulesFilter(extractedPosts, savedChannelRules!!, existingIds)
+                        } else {
+                          emptyList()
+                        }
+                      _scannerState.update { state ->
+                        val merged = (state.videos + extractedPosts).distinctBy { it.externalId }
+                        val newSelected =
+                          if (autoApplyChannelRules && savedChannelRules != null) {
+                            state.selectedIds + filteredByRules.map { it.externalId }
+                          } else {
+                            state.selectedIds
+                          }
+                        state.copy(
+                          isScanning = false,
+                          profile = activeProfile ?: state.profile,
+                          videos = merged,
+                          selectedIds = newSelected,
+                          errorMessage = null,
+                        )
+                      }
+                      liveBus.clearBanner()
+                      liveBus.log(
+                        LogLevel.SUCCESS,
+                        "Imported ${extractedPosts.size} video(s) from TikTok WebView into scan list",
+                      )
+                      if (autoApplyChannelRules && savedChannelRules?.autoDownloadNew == true && filteredByRules.isNotEmpty()) {
+                        repository.enqueuePosts(
+                          posts = filteredByRules,
+                          preferHd = savedChannelRules!!.preferHd,
+                          audioMode = savedChannelRules!!.audioMode,
+                        )
+                        downloadEngine.kickScheduler()
+                      }
+                    }
+                  } else {
+                    startScan(rawInput, mode, event.resumeCursor, autoApplyChannelRules)
+                  }
+                }
+              }
+
+              is ScanEvent.Completed -> {
+                _scannerState.update { it.copy(isScanning = false) }
+                currentProfile?.let { prof ->
+                  if (savedChannelRules != null) {
+                    repository.saveOrUpdateProfile(prof, _scannerState.value.videos.size)
+                  }
+                }
+                liveBus.clearBanner()
+                liveBus.log(LogLevel.SUCCESS, "Scan complete: ${event.totalScanned} videos loaded")
+              }
+
+              is ScanEvent.Failed -> {
+                _scannerState.update {
+                  it.copy(
+                    isScanning = false,
+                    errorMessage = event.message,
+                    lastResumeCursor = event.resumeCursor,
+                  )
+                }
+                liveBus.updateBanner(
+                  LiveActivityBannerState(
+                    mode = if (event.kind == ErrorKind.NO_INTERNET) LiveActivityMode.WAITING_NETWORK else LiveActivityMode.ERROR,
+                    title = "Scan stopped",
+                    subtitle = event.message,
+                    canRetry = event.kind != ErrorKind.PERMANENT,
+                  )
+                )
+              }
+            }
+          }
+      }
+  }
+
+  private fun applyRulesFilter(
+    posts: List<MediaPost>,
+    rules: SavedChannelEntity,
+    downloadedIds: Set<String>,
+  ): List<MediaPost> {
+    val accepted = mutableListOf<MediaPost>()
+    for (post in posts) {
+      if (downloadedIds.contains(post.externalId)) {
+        liveBus.log(LogLevel.WARNING, "Skipped duplicate: ${post.title}")
+        continue
+      }
+      if (rules.minDurationSec > 0 && post.durationSec in 1 until rules.minDurationSec) {
+        liveBus.log(
+          LogLevel.WARNING,
+          "Skipped by rule (${post.durationSec}s < ${rules.minDurationSec}s): ${post.title}",
+        )
+        continue
+      }
+      if (rules.minViews > 0 && post.viewCount < rules.minViews) {
+        liveBus.log(
+          LogLevel.WARNING,
+          "Skipped by rule (${post.viewCount} views < ${rules.minViews}): ${post.title}",
+        )
+        continue
+      }
+      accepted.add(post)
+    }
+    return accepted
+  }
+
+  fun stopScanOrDownload() {
+    scanJob?.cancel()
+    _scannerState.update { it.copy(isScanning = false) }
+    viewModelScope.launch {
+      repository.pauseAll()
+      liveBus.clearBanner()
+      liveBus.log(LogLevel.WARNING, "Stopped active scan/download operation")
+    }
+  }
+
+  fun toggleVideoSelection(externalId: String) {
+    _scannerState.update { state ->
+      val next =
+        if (state.selectedIds.contains(externalId)) state.selectedIds - externalId
+        else state.selectedIds + externalId
+      state.copy(selectedIds = next)
+    }
+  }
+
+  fun selectAllScanned() {
+    _scannerState.update { state ->
+      val allIds = state.videos.map { it.externalId }.toSet()
+      val next = if (state.selectedIds.size == allIds.size) emptySet() else allIds
+      state.copy(selectedIds = next)
+    }
+  }
+
+  fun skipAlreadyDownloaded() {
+    val downloaded = downloadedTikTokIds.value
+    _scannerState.update { state ->
+      val remaining = state.videos.filterNot { downloaded.contains(it.externalId) }.map { it.externalId }.toSet()
+      state.copy(selectedIds = remaining)
+    }
+  }
+
+  fun selectLatest30New() {
+    val downloaded = downloadedTikTokIds.value
+    _scannerState.update { state ->
+      val top30 =
+        state.videos
+          .filterNot { downloaded.contains(it.externalId) }
+          .take(30)
+          .map { it.externalId }
+          .toSet()
+      state.copy(selectedIds = top30)
+    }
+  }
+
+  fun saveCurrentChannel() {
+    val state = _scannerState.value
+    val prof = state.profile ?: return
+    viewModelScope.launch {
+      repository.saveOrUpdateProfile(prof, state.videos.size)
+      liveBus.log(LogLevel.SUCCESS, "Saved channel @${prof.handle}")
+    }
+  }
+
+  fun enqueueSelectedVideos() {
+    val state = _scannerState.value
+    val selected = state.videos.filter { state.selectedIds.contains(it.externalId) }
+    if (selected.isEmpty()) return
+
+    viewModelScope.launch {
+      val prefs = prefsRepo.preferences.first()
+      val channelRule = state.profile?.let { repository.getChannelById("${it.platform.id}:${it.handle}") }
+      val preferHd = channelRule?.preferHd ?: prefs.preferHd
+      val audioMode =
+        channelRule?.audioMode
+          ?: if (prefs.saveAudioMp3) AudioMode.VIDEO_PLUS_MP3 else AudioMode.KEEP_ORIGINAL
+
+      val count = repository.enqueuePosts(selected, preferHd, audioMode)
+      downloadEngine.kickScheduler()
+      liveBus.log(LogLevel.INFO, "Queued $count media items for batch download")
+      _scannerState.update { it.copy(selectedIds = emptySet()) }
+      _activeTab.value = MainTab.DOWNLOADS
+    }
+  }
+
+  fun checkNewForChannel(channel: SavedChannelEntity) {
+    _activeTab.value = MainTab.SCAN
+    startScan(
+      inputOverride = "@${channel.channelHandle}",
+      modeOverride = ScanMode.LATEST_30,
+      autoApplyChannelRules = true,
+    )
+  }
+
+  fun updateChannelRules(channel: SavedChannelEntity) {
+    viewModelScope.launch {
+      repository.updateChannelRules(channel)
+      liveBus.log(LogLevel.SUCCESS, "Updated download rules for @${channel.channelHandle}")
+    }
+  }
+
+  fun deleteChannel(id: String) {
+    viewModelScope.launch { repository.deleteChannel(id) }
+  }
+
+  // Download Center controls
+  fun setDownloadFilter(filter: DownloadFilter) {
+    _downloadFilter.value = filter
+  }
+
+  fun pauseTask(id: String) {
+    viewModelScope.launch { repository.pauseTask(id) }
+  }
+
+  fun resumeOrRetryTask(id: String) {
+    viewModelScope.launch {
+      repository.resumeOrRetryTask(id)
+      downloadEngine.kickScheduler()
+    }
+  }
+
+  fun moveTaskToTop(id: String) {
+    viewModelScope.launch {
+      repository.moveTaskToTop(id)
+      downloadEngine.kickScheduler()
+    }
+  }
+
+  fun reorderQueuedTasks(orderedIds: List<String>) {
+    viewModelScope.launch { repository.reorderQueuedTasks(orderedIds) }
+  }
+
+  fun pauseAllDownloads() {
+    viewModelScope.launch { repository.pauseAll() }
+  }
+
+  fun resumeAllDownloads() {
+    viewModelScope.launch {
+      repository.resumeAll()
+      downloadEngine.kickScheduler()
+    }
+  }
+
+  fun retryAllFailed() {
+    viewModelScope.launch {
+      repository.retryAllFailed()
+      downloadEngine.kickScheduler()
+    }
+  }
+
+  fun clearCompletedTasks() {
+    viewModelScope.launch { repository.clearCompleted() }
+  }
+
+  fun deleteTask(id: String) {
+    viewModelScope.launch { repository.deleteTask(id) }
+  }
+
+  // Captcha
+  fun onCaptchaVerified(url: String, extractedJson: String = "") =
+    downloadEngine.onCaptchaVerified(url, extractedJson)
+  fun dismissCaptcha() = downloadEngine.dismissCaptchaPopup()
+
+  // Library & Storage
+  fun moveMediaToAlbum(items: List<DownloadedMediaEntity>, albumName: String) {
+    if (items.isEmpty() || albumName.isBlank()) return
+    viewModelScope.launch {
+      var movedCount = 0
+      withContext(Dispatchers.IO) {
+        items.forEach { entity ->
+          val moved = storageHelper.moveMediaToAlbum(entity, albumName)
+          if (moved != null) {
+            repository.updateMediaLocationAndAlbum(
+              id = entity.id,
+              newUri = moved.first,
+              newRelativePath = moved.second,
+              newAlbum = albumName.trim(),
+            )
+            movedCount++
+          }
+        }
+      }
+      liveBus.log(LogLevel.SUCCESS, "Moved $movedCount item(s) to album '$albumName' (history preserved)")
+    }
+  }
+
+  fun deleteMediaFiles(items: List<DownloadedMediaEntity>) {
+    if (items.isEmpty()) return
+    viewModelScope.launch {
+      withContext(Dispatchers.IO) {
+        items.forEach { item -> storageHelper.deletePhysicalMedia(item.localUri) }
+      }
+      repository.deleteDownloadedMediaRecords(items.map { it.id })
+      liveBus.log(LogLevel.INFO, "Deleted ${items.size} media file(s) from device storage")
+    }
+  }
+
+  fun cleanDuplicates() {
+    val dupIds = storageOverview.value.duplicateIds
+    if (dupIds.isEmpty()) return
+    val targets = downloadedMedia.value.filter { dupIds.contains(it.id) }
+    deleteMediaFiles(targets)
+  }
+
+  fun isMediaFilePresent(uriString: String): Boolean = storageHelper.isUriAccessible(uriString)
+
+  // Preferences & Onboarding
+  fun cycleViewMode() {
+    val current = preferences.value.viewLayoutMode
+    val next =
+      when (current) {
+        ViewLayoutMode.GRID_2 -> ViewLayoutMode.GRID_3
+        ViewLayoutMode.GRID_3 -> ViewLayoutMode.LIST
+        ViewLayoutMode.LIST -> ViewLayoutMode.GRID_2
+      }
+    viewModelScope.launch { prefsRepo.setViewLayoutMode(next) }
+  }
+
+  fun setConcurrentDownloads(count: Int) {
+    viewModelScope.launch { prefsRepo.setConcurrentDownloads(count) }
+  }
+
+  fun setScanDelayMs(delayMs: Long) {
+    viewModelScope.launch { prefsRepo.setScanDelayMs(delayMs) }
+  }
+
+  fun setPreferHd(enabled: Boolean) {
+    viewModelScope.launch { prefsRepo.setPreferHd(enabled) }
+  }
+
+  fun setSaveAudioMp3(enabled: Boolean) {
+    viewModelScope.launch { prefsRepo.setSaveAudioMp3(enabled) }
+  }
+
+  fun setFolderOrganization(mode: FolderOrganizationMode) {
+    viewModelScope.launch { prefsRepo.setFolderOrganization(mode) }
+  }
+
+  fun setLanguage(language: AppLanguage) {
+    viewModelScope.launch { prefsRepo.setLanguage(language) }
+  }
+
+  fun completeOnboarding() {
+    viewModelScope.launch { prefsRepo.markOnboardingCompleted(true) }
+  }
+
+  fun completeDiscovery() {
+    viewModelScope.launch { prefsRepo.markDiscoveryCompleted(true) }
+  }
+
+  fun replayTutorial() {
+    viewModelScope.launch {
+      prefsRepo.resetTutorial()
+      _activeTab.value = MainTab.SCAN
+    }
+  }
+
+  fun exportLogs(): String = liveBus.exportLogsText()
+  fun clearLogs() = liveBus.clearLogs()
+
+  fun showToast(msg: String) {
+    _toastMessage.value = msg
+  }
+
+  fun clearToast() {
+    _toastMessage.value = null
+  }
+
+  class Factory(private val app: NexoDlApp) : ViewModelProvider.Factory {
+    @Suppress("UNCHECKED_CAST")
+    override fun <T : ViewModel> create(modelClass: Class<T>): T {
+      return NexoViewModel(
+        repository = app.repository,
+        prefsRepo = app.preferences,
+        extractorRegistry = app.extractorRegistry,
+        downloadEngine = app.downloadEngine,
+        storageHelper = app.storageHelper,
+        liveBus = app.liveBus,
+      ) as T
+    }
+  }
+}

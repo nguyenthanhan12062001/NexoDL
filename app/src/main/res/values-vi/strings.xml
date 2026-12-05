@@ -1,0 +1,172 @@
+<resources>
+    <string name="app_name">NexoDL</string>
+    <string name="app_tagline">Quét profile • Tải hàng loạt • Không watermark</string>
+
+    <!-- Navigation -->
+    <string name="nav_scan">Quét</string>
+    <string name="nav_downloads">Đang tải</string>
+    <string name="nav_library">Thư viện</string>
+    <string name="nav_channels">Kênh</string>
+
+    <!-- Common -->
+    <string name="action_cancel">Hủy</string>
+    <string name="action_confirm">Xác nhận</string>
+    <string name="action_save">Lưu</string>
+    <string name="action_close">Đóng</string>
+    <string name="action_retry">Thử lại</string>
+    <string name="action_stop">Dừng</string>
+    <string name="action_pause">Tạm dừng</string>
+    <string name="action_resume">Tiếp tục</string>
+    <string name="action_delete">Xóa</string>
+    <string name="action_share">Chia sẻ</string>
+    <string name="action_copy">Sao chép</string>
+    <string name="action_back">Quay lại</string>
+    <string name="action_skip">Bỏ qua</string>
+    <string name="action_next">Tiếp theo</string>
+    <string name="action_done">Xong</string>
+
+    <!-- Scanner Tab -->
+    <string name="scan_input_hint">\@username, link tiktok.com/\@... hoặc vt.tiktok.com/...</string>
+    <string name="scan_paste">Dán nhanh</string>
+    <string name="scan_start">Quét</string>
+    <string name="scan_mode_latest_30">30 mới nhất</string>
+    <string name="scan_mode_all">Toàn bộ kênh</string>
+    <string name="scan_save_channel">Lưu kênh</string>
+    <string name="scan_channel_saved">Đã lưu</string>
+    <string name="scan_channel_rules">Quy tắc</string>
+    <string name="scan_followers">Follower</string>
+    <string name="scan_videos_found">Video đã quét</string>
+    <string name="scan_select_all">Chọn tất cả</string>
+    <string name="scan_skip_downloaded">Bỏ video đã tải</string>
+    <string name="scan_select_latest_30">Chọn 30 mới</string>
+    <string name="scan_downloaded_badge">Đã tải</string>
+    <string name="scan_download_selected">Tải %1$d video đã chọn</string>
+    <string name="scan_empty_title">Sẵn sàng quét Profile</string>
+    <string name="scan_empty_desc">Dán link profile TikTok, \@username hoặc bấm Chia sẻ trực tiếp từ TikTok. Kiến trúc sẵn sàng mở rộng cho Douyin, IG, YouTube &amp; Facebook.</string>
+    <string name="view_mode_grid2">Lưới 2 cột</string>
+    <string name="view_mode_grid3">Lưới 3 cột</string>
+    <string name="view_mode_list">Danh sách</string>
+
+    <!-- Downloads Tab -->
+    <string name="dl_title">Trung tâm tải xuống</string>
+    <string name="dl_subtitle">Ưu tiên hàng đợi, tự thử lại &amp; tiến độ</string>
+    <string name="dl_stat_active">Đang tải</string>
+    <string name="dl_stat_queued">Đang chờ</string>
+    <string name="dl_stat_completed">Hoàn thành</string>
+    <string name="dl_stat_failed">Lỗi</string>
+    <string name="dl_pause_all">Tạm dừng hết</string>
+    <string name="dl_resume_all">Tiếp tục hết</string>
+    <string name="dl_retry_failed">Thử lại lỗi</string>
+    <string name="dl_clear_done">Dọn đã xong</string>
+    <string name="dl_filter_all">Tất cả</string>
+    <string name="dl_filter_active">Đang tải</string>
+    <string name="dl_filter_queued">Đang chờ</string>
+    <string name="dl_filter_completed">Đã hoàn thành</string>
+    <string name="dl_filter_failed">Thất bại</string>
+    <string name="dl_filter_paused">Đã tạm dừng</string>
+    <string name="dl_move_top">Đưa lên đầu</string>
+    <string name="dl_waiting_network">Đang chờ có mạng…</string>
+    <string name="dl_retrying_in">Tự thử lại (%1$d/3) sau %2$ds…</string>
+    <string name="dl_empty_title">Hàng đợi tải đang trống</string>
+    <string name="dl_empty_desc">Chọn video ở tab Quét hoặc kiểm tra video mới từ kênh đã lưu để bắt đầu tải hàng loạt.</string>
+
+    <!-- Library & Player & Storage -->
+    <string name="lib_title">Thư viện Media</string>
+    <string name="lib_subtitle">Trình phát offline, album &amp; file đã lưu</string>
+    <string name="lib_storage_btn">Dung lượng</string>
+    <string name="lib_search_hint">Tìm video, \@kênh, album…</string>
+    <string name="lib_filter_all">Tất cả</string>
+    <string name="lib_filter_video">Video</string>
+    <string name="lib_filter_photo">Ảnh</string>
+    <string name="lib_filter_audio">MP3</string>
+    <string name="lib_group_all">Tất cả</string>
+    <string name="lib_group_channel">Theo kênh</string>
+    <string name="lib_group_month">Năm / Tháng</string>
+    <string name="lib_group_album">Album</string>
+    <string name="lib_move_album">Chuyển sang Album</string>
+    <string name="lib_album_hint">Nhập tên album (VD: MauEdit)</string>
+    <string name="lib_empty_title">Chưa có media nào</string>
+    <string name="lib_empty_desc">Video, ảnh slide và nhạc MP3 đã tải sẽ xuất hiện tại đây để xem offline và phân loại album.</string>
+    <string name="player_speed">Tốc độ</string>
+    <string name="player_rotate">Xoay</string>
+    <string name="player_autoplay_on">Tự chuyển: BẬT</string>
+    <string name="player_autoplay_off">Tự chuyển: TẮT</string>
+    <string name="player_file_missing">File không còn tồn tại trên bộ nhớ máy</string>
+    <string name="storage_title">Quản lý dung lượng</string>
+    <string name="storage_total_used">Tổng đã tải</string>
+    <string name="storage_total_files">Số lượng file</string>
+    <string name="storage_device_free">Dung lượng trống</string>
+    <string name="storage_by_channel">Dung lượng theo kênh</string>
+    <string name="storage_duplicates">Video trùng lặp (%1$d)</string>
+    <string name="storage_clean_duplicates">Dọn bản trùng</string>
+    <string name="storage_delete_selected">Xóa %1$d mục (%2$s)</string>
+    <string name="storage_confirm_delete">Xóa vĩnh viễn %1$d file đã chọn khỏi bộ nhớ máy?</string>
+
+    <!-- Channels, Rules, Settings, About -->
+    <string name="ch_title">Kênh &amp; Cài đặt</string>
+    <string name="ch_subtitle">Kênh theo dõi, quy tắc tải &amp; thông tin app</string>
+    <string name="ch_saved_header">Kênh đã lưu (%1$d)</string>
+    <string name="ch_check_new">Kiểm tra video mới</string>
+    <string name="ch_platforms_header">Nền tảng hỗ trợ</string>
+    <string name="ch_platform_coming_soon">Kiến trúc sẵn sàng (Sắp hỗ trợ)</string>
+    <string name="ch_empty_title">Chưa lưu kênh nào</string>
+    <string name="ch_empty_desc">Bấm Lưu kênh khi quét để theo dõi video mới và thiết lập quy tắc tải riêng từng kênh.</string>
+    <string name="rules_title">Quy tắc tải riêng</string>
+    <string name="rules_auto_new">Tự động tải video mới</string>
+    <string name="rules_min_duration">Bỏ qua video ngắn hơn (giây)</string>
+    <string name="rules_min_views">Lượt xem tối thiểu</string>
+    <string name="rules_prefer_hd">Ưu tiên bản HD không logo</string>
+    <string name="rules_audio_mode">Xử lý âm thanh</string>
+    <string name="rules_audio_keep">Giữ nguyên âm thanh video</string>
+    <string name="rules_audio_plus_mp3">Giữ video + tải thêm MP3</string>
+    <string name="rules_audio_only">Chỉ tải âm thanh MP3</string>
+
+    <string name="settings_title">Cài đặt nâng cao</string>
+    <string name="settings_subtitle">Luồng tải, phân loại thư mục &amp; ngôn ngữ</string>
+    <string name="settings_concurrent">Số luồng tải song song</string>
+    <string name="settings_delay">Thời gian nghỉ giữa các trang</string>
+    <string name="settings_folder_org">Tự phân loại thư mục</string>
+    <string name="settings_org_channel">Theo \@username</string>
+    <string name="settings_org_month">Theo Năm / Tháng</string>
+    <string name="settings_org_type">Theo loại nội dung</string>
+    <string name="settings_language">Ngôn ngữ</string>
+    <string name="settings_lang_system">Theo hệ thống</string>
+    <string name="settings_lang_en">English</string>
+    <string name="settings_lang_vi">Tiếng Việt</string>
+    <string name="settings_lang_id">Bahasa Indonesia</string>
+
+    <string name="about_title">Giới thiệu NexoDL</string>
+    <string name="about_author_label">Tác giả</string>
+    <string name="about_author_name">Nguyen Thanh An</string>
+    <string name="about_package_label">Mã gói (Package)</string>
+    <string name="about_version_label">Phiên bản</string>
+    <string name="about_desc">NexoDL là ứng dụng quản lý và tải media hàng loạt cá nhân với kiến trúc Extractor đa nền tảng — khởi đầu bằng quét profile TikTok, tự phục hồi lỗi mạng, trình phát tích hợp và sẵn sàng mở rộng cho Douyin, Instagram, YouTube, Facebook.</string>
+    <string name="about_replay_onboarding">Xem lại hướng dẫn lần đầu</string>
+
+    <!-- Live Status, Log & Captcha -->
+    <string name="log_title">Nhật ký hoạt động</string>
+    <string name="log_copied">Đã sao chép nhật ký</string>
+    <string name="captcha_title">Xác minh bạn là người thật</string>
+    <string name="captcha_desc">Hoàn tất xác minh bên dưới để NexoDL lưu Cookie phiên và tự động tiếp tục.</string>
+    <string name="captcha_done_btn">Đã xác minh — Tiếp tục</string>
+    <string name="captcha_detected_videos">Đã tìm thấy %1$d video — sẵn sàng lấy danh sách</string>
+    <string name="captcha_import_btn">Lấy %1$d video &amp; Tiếp tục</string>
+
+    <!-- Onboarding & Feature Discovery -->
+    <string name="onb_welcome_1_title">Quét Profile Hàng Loạt</string>
+    <string name="onb_welcome_1_desc">Dán link profile hoặc chia sẻ trực tiếp từ TikTok để nạp video từng trang không dính watermark.</string>
+    <string name="onb_welcome_2_title">Tự Phục Hồi Lỗi &amp; Nhật Ký Sống</string>
+    <string name="onb_welcome_2_desc">Tự thử lại tăng dần khi rớt mạng, chạy lại khi có Wi-Fi/4G, popup Captcha ẩn và bảng log trực quan.</string>
+    <string name="onb_welcome_3_title">Thư Viện Riêng &amp; Trình Phát Pro</string>
+    <string name="onb_welcome_3_desc">Phân loại theo kênh, album hoặc tháng — xem ngay với tua, đổi tốc độ, xoay ngang và dọn dung lượng.</string>
+    <string name="onb_start_tour">Bắt đầu khám phá tính năng</string>
+    <string name="disc_step_1_title">1. Dán link &amp; Chọn chế độ quét</string>
+    <string name="disc_step_1_desc">Dán \@username hoặc link tại đây, chọn quét 30 mới nhất hay toàn bộ kênh và xem video đổ về trực tiếp.</string>
+    <string name="disc_step_2_title">2. Không gian 4 Tab chuyên biệt</string>
+    <string name="disc_step_2_desc">Chuyển nhanh giữa Quét, Đang tải (kéo thả xếp ưu tiên), Thư viện và Kênh đã lưu.</string>
+    <string name="disc_step_3_title">3. Thanh Trạng Thái &amp; Bảng Log</string>
+    <string name="disc_step_3_desc">Mọi tiến trình quét/tải hiển thị ngay ở đáy màn hình — chạm vào bất cứ lúc nào để soi nhật ký chi tiết.</string>
+    <string name="disc_step_4_title">4. Quy tắc kênh, Dung lượng &amp; Đa ngôn ngữ</string>
+    <string name="disc_step_4_desc">Thiết lập quy tắc lọc cho từng kênh, đổi ngôn ngữ Anh/Việt/Indonesia và xem thông tin tác giả tại tab Kênh.</string>
+    <string name="disc_finish">Bắt đầu sử dụng NexoDL</string>
+</resources>

@@ -1,0 +1,118 @@
+package com.example.data.local
+
+import android.content.Context
+import androidx.datastore.core.DataStore
+import androidx.datastore.preferences.core.Preferences
+import androidx.datastore.preferences.core.booleanPreferencesKey
+import androidx.datastore.preferences.core.edit
+import androidx.datastore.preferences.core.intPreferencesKey
+import androidx.datastore.preferences.core.longPreferencesKey
+import androidx.datastore.preferences.core.stringPreferencesKey
+import androidx.datastore.preferences.preferencesDataStore
+import kotlinx.coroutines.flow.Flow
+import kotlinx.coroutines.flow.map
+
+val Context.nexoDataStore: DataStore<Preferences> by preferencesDataStore(name = "nexodl_prefs")
+
+enum class AppLanguage(val code: String) {
+  SYSTEM("system"),
+  ENGLISH("en"),
+  VIETNAMESE("vi"),
+  INDONESIAN("id");
+
+  companion object {
+    fun fromCode(code: String?): AppLanguage =
+      entries.firstOrNull { it.code == code } ?: SYSTEM
+  }
+}
+
+data class AppPreferences(
+  val viewLayoutMode: ViewLayoutMode = ViewLayoutMode.GRID_2,
+  val concurrentDownloads: Int = 2,
+  val scanDelayMs: Long = 1000L,
+  val preferHd: Boolean = true,
+  val saveAudioMp3: Boolean = false,
+  val folderOrganization: FolderOrganizationMode = FolderOrganizationMode.BY_CHANNEL,
+  val language: AppLanguage = AppLanguage.SYSTEM,
+  val hasCompletedOnboarding: Boolean = false,
+  val hasCompletedDiscovery: Boolean = false,
+)
+
+class UserPreferencesRepository(private val context: Context) {
+  private object Keys {
+    val VIEW_MODE = stringPreferencesKey("view_mode")
+    val CONCURRENT_DOWNLOADS = intPreferencesKey("concurrent_downloads")
+    val SCAN_DELAY_MS = longPreferencesKey("scan_delay_ms")
+    val PREFER_HD = booleanPreferencesKey("prefer_hd")
+    val SAVE_AUDIO_MP3 = booleanPreferencesKey("save_audio_mp3")
+    val FOLDER_ORG = stringPreferencesKey("folder_org")
+    val LANGUAGE = stringPreferencesKey("language")
+    val ONBOARDING_DONE = booleanPreferencesKey("onboarding_done")
+    val DISCOVERY_DONE = booleanPreferencesKey("discovery_done")
+  }
+
+  val preferences: Flow<AppPreferences> =
+    context.nexoDataStore.data.map { prefs ->
+      AppPreferences(
+        viewLayoutMode =
+          runCatching { ViewLayoutMode.valueOf(prefs[Keys.VIEW_MODE] ?: ViewLayoutMode.GRID_2.name) }
+            .getOrDefault(ViewLayoutMode.GRID_2),
+        concurrentDownloads = (prefs[Keys.CONCURRENT_DOWNLOADS] ?: 2).coerceIn(1, 3),
+        scanDelayMs = (prefs[Keys.SCAN_DELAY_MS] ?: 1000L).coerceIn(500L, 3000L),
+        preferHd = prefs[Keys.PREFER_HD] ?: true,
+        saveAudioMp3 = prefs[Keys.SAVE_AUDIO_MP3] ?: false,
+        folderOrganization =
+          runCatching {
+            FolderOrganizationMode.valueOf(
+              prefs[Keys.FOLDER_ORG] ?: FolderOrganizationMode.BY_CHANNEL.name
+            )
+          }.getOrDefault(FolderOrganizationMode.BY_CHANNEL),
+        language = AppLanguage.fromCode(prefs[Keys.LANGUAGE]),
+        hasCompletedOnboarding = prefs[Keys.ONBOARDING_DONE] ?: false,
+        hasCompletedDiscovery = prefs[Keys.DISCOVERY_DONE] ?: false,
+      )
+    }
+
+  suspend fun setViewLayoutMode(mode: ViewLayoutMode) {
+    context.nexoDataStore.edit { it[Keys.VIEW_MODE] = mode.name }
+  }
+
+  suspend fun setConcurrentDownloads(count: Int) {
+    context.nexoDataStore.edit { it[Keys.CONCURRENT_DOWNLOADS] = count.coerceIn(1, 3) }
+  }
+
+  suspend fun setScanDelayMs(delayMs: Long) {
+    context.nexoDataStore.edit { it[Keys.SCAN_DELAY_MS] = delayMs.coerceIn(500L, 3000L) }
+  }
+
+  suspend fun setPreferHd(enabled: Boolean) {
+    context.nexoDataStore.edit { it[Keys.PREFER_HD] = enabled }
+  }
+
+  suspend fun setSaveAudioMp3(enabled: Boolean) {
+    context.nexoDataStore.edit { it[Keys.SAVE_AUDIO_MP3] = enabled }
+  }
+
+  suspend fun setFolderOrganization(mode: FolderOrganizationMode) {
+    context.nexoDataStore.edit { it[Keys.FOLDER_ORG] = mode.name }
+  }
+
+  suspend fun setLanguage(language: AppLanguage) {
+    context.nexoDataStore.edit { it[Keys.LANGUAGE] = language.code }
+  }
+
+  suspend fun markOnboardingCompleted(done: Boolean) {
+    context.nexoDataStore.edit { it[Keys.ONBOARDING_DONE] = done }
+  }
+
+  suspend fun markDiscoveryCompleted(done: Boolean) {
+    context.nexoDataStore.edit { it[Keys.DISCOVERY_DONE] = done }
+  }
+
+  suspend fun resetTutorial() {
+    context.nexoDataStore.edit {
+      it[Keys.ONBOARDING_DONE] = false
+      it[Keys.DISCOVERY_DONE] = false
+    }
+  }
+}

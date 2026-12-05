@@ -1,0 +1,93 @@
+name: "Generate Build Provenance"
+description: "Records workflow identity, source commit, app version, external actions, and artifact hashes independently"
+inputs:
+  workflow_file:
+    description: "Executing workflow filename or ref"
+    required: true
+  channel:
+    description: "App release channel (stable or beta)"
+    required: true
+  artifact_dir:
+    description: "Directory containing built APK/AAB artifacts"
+    required: false
+    default: "app/build/outputs"
+  output_path:
+    description: "Output provenance JSON path"
+    required: false
+    default: "build-provenance.json"
+runs:
+  using: "composite"
+  steps:
+    - name: Emit build provenance metadata
+      shell: python3
+      env:
+        WF_FILE: ${{ inputs.workflow_file }}
+        APP_CHANNEL: ${{ inputs.channel }}
+        ARTIFACT_DIR: ${{ inputs.artifact_dir }}
+        OUT_PATH: ${{ inputs.output_path }}
+        SOURCE_SHA: ${{ github.sha }}
+        GIT_REF: ${{ github.ref }}
+        RUN_ID: ${{ github.run_id }}
+        RUN_NUMBER: ${{ github.run_number }}
+        WORKFLOW_REF: ${{ github.workflow_ref }}
+      run: |
+        import hashlib, json, os
+        from datetime import datetime, timezone
+        from pathlib import Path
+
+        root = Path(".")
+        version_data = json.loads((root / "version.json").read_text(encoding="utf-8"))
+        wf_manifest = json.loads((root / ".github/workflow-manifest.json").read_text(encoding="utf-8"))
+        channel = os.environ["APP_CHANNEL"]
+        ch_data = version_data[channel]
+
+        artifacts = []
+        art_root = Path(os.environ["ARTIFACT_DIR"])
+        if art_root.exists():
+            for p in sorted(art_root.rglob("*")):
+                if p.is_file() and p.suffix in (".apk", ".aab"):
+                    h = hashlib.sha256(p.read_bytes()).hexdigest()
+                    artifacts.append({
+                        "path": str(p).replace("\\", "/"),
+                        "sizeBytes": p.stat().st_size,
+                        "sha256": h,
+                    })
+
+        external_actions = set()
+        wf_dir = root / ".github/workflows"
+        for wf in sorted(wf_dir.glob("*.yml")):
+            for line in wf.read_text(encoding="utf-8").splitlines():
+                stripped = line.strip()
+                if stripped.startswith("uses:") or stripped.startswith("- uses:"):
+                    ref = stripped.split("uses:", 1)[1].strip().strip("\"'")
+                    if not ref.startswith("./"):
+                        external_actions.add(ref)
+
+        provenance = {
+            "generatedAtUtc": datetime.now(timezone.utc).isoformat(),
+            "githubRun": {
+                "runId": os.environ["RUN_ID"],
+                "runNumber": os.environ["RUN_NUMBER"],
+                "workflowFile": os.environ["WF_FILE"],
+                "workflowRef": os.environ["WORKFLOW_REF"],
+                "workflowManifestVersion": wf_manifest["currentWorkflowVersion"],
+            },
+            "source": {
+                "commitSha": os.environ["SOURCE_SHA"],
+                "gitRef": os.environ["GIT_REF"],
+            },
+            "application": {
+                "applicationId": version_data["applicationId"],
+                "channel": channel,
+                "versionName": ch_data["versionName"],
+                "versionCode": ch_data["versionCode"],
+                "tag": ch_data["tag"],
+            },
+            "externalActions": sorted(external_actions),
+            "artifacts": artifacts,
+        }
+        Path(os.environ["OUT_PATH"]).write_text(
+            json.dumps(provenance, indent=2, ensure_ascii=False) + "\n",
+            encoding="utf-8",
+        )
+        print(f"Wrote provenance to {os.environ['OUT_PATH']}")

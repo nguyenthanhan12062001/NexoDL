@@ -1,0 +1,128 @@
+name: Release Beta
+
+on:
+  push:
+    tags:
+      - "v*-beta*"
+  workflow_dispatch:
+    inputs:
+      create_github_release:
+        description: "Publish GitHub Pre-release for current beta version in version.json"
+        required: false
+        default: false
+        type: boolean
+
+permissions:
+  contents: write
+
+env:
+  FORCE_JAVASCRIPT_ACTIONS_TO_NODE24: "true"
+
+concurrency:
+  group: release-beta-lock
+  cancel-in-progress: false
+
+jobs:
+  validate-beta-gate:
+    name: Validate Beta Release Gate
+    runs-on: ubuntu-latest
+    outputs:
+      version_name: ${{ steps.check.outputs.version_name }}
+      version_code: ${{ steps.check.outputs.version_code }}
+      release_tag: ${{ steps.check.outputs.release_tag }}
+    steps:
+      - name: Checkout full Git history
+        uses: actions/checkout@v4
+        with:
+          fetch-depth: 0
+
+      - name: Setup Python
+        uses: actions/setup-python@v5
+        with:
+          python-version: "3.11"
+
+      - name: Validate version.json & Git history (Beta)
+        run: python3 scripts/ci/validate_version.py --require-git-history --channel beta
+
+      - name: Validate workflows
+        run: python3 scripts/ci/validate_workflows.py
+
+      - name: Verify Beta tag isolation & extract release metadata
+        id: check
+        shell: python3
+        run: |
+          import json, os, sys
+          data = json.load(open("version.json", encoding="utf-8"))
+          beta = data["beta"]
+          ref_name = os.environ.get("GITHUB_REF_NAME", "")
+          if os.environ.get("GITHUB_REF_TYPE") == "tag":
+              if "beta" not in ref_name.lower():
+                  sys.exit("ERROR: Non-beta tag cannot trigger Release Beta workflow.")
+              if ref_name != beta["tag"]:
+                  sys.exit(f"ERROR: Pushed tag '{ref_name}' does not match version.json beta.tag '{beta['tag']}'.")
+          with open(os.environ["GITHUB_OUTPUT"], "a", encoding="utf-8") as fh:
+              fh.write(f"version_name={beta['versionName']}\n")
+              fh.write(f"version_code={beta['versionCode']}\n")
+              fh.write(f"release_tag={beta['tag']}\n")
+
+  build-beta:
+    name: Build Beta Release Artifacts
+    needs: validate-beta-gate
+    uses: ./.github/workflows/reusable-android-build.yml
+    with:
+      channel: beta
+      caller_workflow: release-beta.yml
+      build_aab: false
+    secrets:
+      RELEASE_KEYSTORE_BASE64: ${{ secrets.RELEASE_KEYSTORE_BASE64 }}
+      RELEASE_STORE_PASSWORD: ${{ secrets.RELEASE_STORE_PASSWORD }}
+      RELEASE_KEY_PASSWORD: ${{ secrets.RELEASE_KEY_PASSWORD }}
+      RELEASE_KEY_ALIAS: ${{ secrets.RELEASE_KEY_ALIAS }}
+
+  publish-beta:
+    name: Publish Beta Pre-release
+    needs: [validate-beta-gate, build-beta]
+    if: github.ref_type == 'tag' || inputs.create_github_release == true
+    runs-on: ubuntu-latest
+    steps:
+      - name: Checkout full Git history
+        uses: actions/checkout@v4
+        with:
+          fetch-depth: 0
+
+      - name: Setup Python
+        uses: actions/setup-python@v5
+        with:
+          python-version: "3.11"
+
+      - name: Download built artifacts & provenance
+        uses: actions/download-artifact@v4
+        with:
+          name: ${{ needs.build-beta.outputs.artifact_name }}
+          path: dist
+
+      - name: Generate separated Beta changelog
+        run: python3 scripts/ci/generate_changelog.py
+
+      - name: Verify no duplicate GitHub Release exists for tag
+        env:
+          GH_TOKEN: ${{ github.token }}
+          TARGET_TAG: ${{ needs.validate-beta-gate.outputs.release_tag }}
+        run: |
+          if gh release view "$TARGET_TAG" >/dev/null 2>&1; then
+            echo "ERROR: GitHub Release $TARGET_TAG already exists. Aborting duplicate release."
+            exit 1
+          fi
+
+      - name: Publish Beta Pre-release (Never overrides Stable Latest)
+        uses: softprops/action-gh-release@v2
+        with:
+          tag_name: ${{ needs.validate-beta-gate.outputs.release_tag }}
+          name: "NexoDL ${{ needs.validate-beta-gate.outputs.version_name }} (Beta)"
+          body_path: CHANGELOG-BETA.md
+          prerelease: true
+          make_latest: "false"
+          fail_on_unmatched_files: true
+          files: |
+            dist/**/*.apk
+            dist/build-provenance.json

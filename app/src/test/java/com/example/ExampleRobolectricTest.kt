@@ -1,0 +1,415 @@
+package com.example
+
+import android.content.Context
+import androidx.room.Room
+import androidx.test.core.app.ApplicationProvider
+import com.example.data.local.AppLanguage
+import com.example.data.local.AudioMode
+import com.example.data.local.DownloadStatus
+import com.example.data.local.DownloadedMediaEntity
+import com.example.data.local.NexoDatabase
+import com.example.data.local.UserPreferencesRepository
+import com.example.data.repository.NexoRepository
+import com.example.extractor.CookieVault
+import com.example.extractor.ExtractorException
+import com.example.extractor.ExtractorRegistry
+import com.example.extractor.MediaPost
+import com.example.extractor.MediaType
+import com.example.extractor.PlatformType
+import com.example.extractor.ProfileSummary
+import com.example.extractor.TikTokExtractor
+import com.example.ui.LocaleHelper
+import kotlinx.coroutines.flow.first
+import kotlinx.coroutines.test.runTest
+import okhttp3.Interceptor
+import okhttp3.MediaType.Companion.toMediaType
+import okhttp3.OkHttpClient
+import okhttp3.Protocol
+import okhttp3.Response
+import okhttp3.ResponseBody.Companion.toResponseBody
+import org.junit.After
+import org.junit.Assert.assertEquals
+import org.junit.Assert.assertFalse
+import org.junit.Assert.assertNotNull
+import org.junit.Assert.assertNull
+import org.junit.Assert.assertTrue
+import org.junit.Before
+import org.junit.Test
+import org.junit.runner.RunWith
+import org.robolectric.RobolectricTestRunner
+import org.robolectric.annotation.Config
+
+@RunWith(RobolectricTestRunner::class)
+@Config(sdk = [36])
+class ExampleRobolectricTest {
+
+  private lateinit var context: Context
+  private lateinit var db: NexoDatabase
+  private lateinit var repository: NexoRepository
+
+  @Before
+  fun setUp() {
+    context = ApplicationProvider.getApplicationContext()
+    db = Room.inMemoryDatabaseBuilder(context, NexoDatabase::class.java)
+      .allowMainThreadQueries()
+      .build()
+    repository = NexoRepository(
+      channelDao = db.savedChannelDao(),
+      taskDao = db.downloadTaskDao(),
+      mediaDao = db.downloadedMediaDao(),
+    )
+  }
+
+  @After
+  fun tearDown() {
+    db.close()
+  }
+
+  @Test
+  fun appMetadataAndMultilingualStringsMatchNexoDl() {
+    assertEquals("NexoDL", context.getString(R.string.app_name))
+    assertEquals("com.an.nexo.download", context.packageName)
+    assertEquals("Nguyen Thanh An", context.getString(R.string.about_author_name))
+
+    val viContext = LocaleHelper.wrapContext(context, AppLanguage.VIETNAMESE)
+    assertEquals("Quét", viContext.getString(R.string.nav_scan))
+    assertEquals("Trung tâm tải xuống", viContext.getString(R.string.dl_title))
+
+    val idContext = LocaleHelper.wrapContext(context, AppLanguage.INDONESIAN)
+    assertEquals("Pindai", idContext.getString(R.string.nav_scan))
+    assertEquals("Pusat Unduhan", idContext.getString(R.string.dl_title))
+    assertEquals("Pustaka Media", idContext.getString(R.string.lib_title))
+    assertEquals("Saluran & Pengaturan", idContext.getString(R.string.ch_title))
+    assertEquals("Pengaturan Lanjutan", idContext.getString(R.string.settings_title))
+
+    val enContext = LocaleHelper.wrapContext(context, AppLanguage.ENGLISH)
+    assertEquals("Scan", enContext.getString(R.string.nav_scan))
+  }
+
+  @Test
+  fun tikTokExtractorAndRegistryRouteHandlesAndFuturePlatforms() {
+    val tikTok = TikTokExtractor(OkHttpClient(), CookieVault(context))
+    assertTrue(tikTok.canHandle("@anime.edits"))
+    assertTrue(tikTok.canHandle("https://www.tiktok.com/@anime.edits?lang=en"))
+    assertTrue(tikTok.canHandle("https://vt.tiktok.com/ZS123456/"))
+    assertFalse(tikTok.canHandle(""))
+    assertFalse(tikTok.canHandle("https://youtube.com/@mkbhd"))
+
+    assertEquals("anime.edits", tikTok.extractHandle("@anime.edits"))
+    assertEquals("anime.edits", tikTok.extractHandle("https://www.tiktok.com/@anime.edits/?is_from_webapp=1"))
+    assertEquals("nexo.dl", tikTok.extractHandle("nexo.dl"))
+
+    val registry = ExtractorRegistry(listOf(tikTok))
+    assertNotNull(registry.resolveExtractor("https://www.tiktok.com/@creator/video/739001122"))
+    assertNull(registry.resolveExtractor("https://www.youtube.com/watch?v=dQw4w9WgXcQ"))
+    assertEquals(PlatformType.YOUTUBE, registry.detectUnsupportedPlatform("https://www.youtube.com/watch?v=123"))
+    assertEquals(PlatformType.INSTAGRAM, registry.detectUnsupportedPlatform("https://instagram.com/reel/abc"))
+    assertEquals(PlatformType.DOUYIN, registry.detectUnsupportedPlatform("https://v.douyin.com/xyz"))
+    assertEquals(PlatformType.FACEBOOK, registry.detectUnsupportedPlatform("https://www.facebook.com/watch/?v=99"))
+  }
+
+  @Test
+  fun tikTokExtractorNeverOpensTikwmWebAndSupportsDirectFallback() = runTest {
+    fun clientReturning(code: Int, body: String): OkHttpClient =
+      OkHttpClient.Builder()
+        .addInterceptor(
+          Interceptor { chain ->
+            Response.Builder()
+              .request(chain.request())
+              .protocol(Protocol.HTTP_1_1)
+              .code(code)
+              .message("OK")
+              .body(body.toResponseBody("text/html".toMediaType()))
+              .build()
+          }
+        )
+        .build()
+
+    val htmlExtractor = TikTokExtractor(clientReturning(200, "<html><body>Webpage not available</body></html>"), CookieVault(context))
+    val retryableErr = runCatching {
+      htmlExtractor.executeJsonGet("https://www.tikwm.com/api/user/posts")
+    }.exceptionOrNull()
+    assertTrue(retryableErr is ExtractorException.Retryable)
+
+    val cfExtractor = TikTokExtractor(clientReturning(200, "<html>Just a moment... cf-challenge</html>"), CookieVault(context))
+    val cfErr = runCatching {
+      cfExtractor.executeJsonGet("https://www.tikwm.com/api/user/posts")
+    }.exceptionOrNull()
+    assertTrue(cfErr is ExtractorException.Retryable)
+    assertFalse(cfErr is ExtractorException.VerificationRequired)
+
+    val plain403Extractor = TikTokExtractor(clientReturning(403, "Forbidden"), CookieVault(context))
+    val err403 = runCatching {
+      plain403Extractor.executeJsonGet("https://www.tikwm.com/api/user/posts")
+    }.exceptionOrNull()
+    assertTrue(err403 is ExtractorException.Retryable)
+
+    val sampleRehydration =
+      org.json.JSONObject(
+        """
+        {
+          "__DEFAULT_SCOPE__": {
+            "webapp.video-detail": {
+              "itemInfo": {
+                "itemStruct": {
+                  "id": "7399001122",
+                  "desc": "Direct Fallback Video",
+                  "createTime": 1730000000,
+                  "author": {"uniqueId": "anime.edits"},
+                  "video": {
+                    "duration": 18,
+                    "playAddr": "https://cdn.example.com/play.mp4",
+                    "downloadAddr": "https://cdn.example.com/dl.mp4",
+                    "cover": "https://cdn.example.com/cover.jpg"
+                  },
+                  "music": {"playUrl": "https://cdn.example.com/music.mp3"},
+                  "stats": {"playCount": 950000}
+                }
+              }
+            }
+          }
+        }
+        """.trimIndent()
+      )
+    val parsed = cfExtractor.parseUniversalVideoData(sampleRehydration, "https://www.tiktok.com/@anime.edits/video/7399001122")
+    assertEquals("7399001122", parsed?.externalId)
+    assertEquals("https://cdn.example.com/play.mp4", parsed?.downloadUrlHd)
+    assertEquals(950000L, parsed?.viewCount)
+  }
+
+  @Test
+  fun tikTok403OnTikwmFallsBackToTikTokWebViewAndParsesExtractedVideoList() = runTest {
+    val hybridClient =
+      OkHttpClient.Builder()
+        .addInterceptor(
+          Interceptor { chain ->
+            val url = chain.request().url.toString()
+            if (url.contains("tikwm.com")) {
+              Response.Builder()
+                .request(chain.request())
+                .protocol(Protocol.HTTP_1_1)
+                .code(403)
+                .message("Forbidden")
+                .body("Just a moment".toResponseBody("text/html".toMediaType()))
+                .build()
+            } else {
+              val ssrHtml =
+                """
+                <html><body>
+                <script id="__UNIVERSAL_DATA_FOR_REHYDRATION__">{
+                  "__DEFAULT_SCOPE__": {
+                    "webapp.user-detail": {
+                      "userInfo": {
+                        "user": {"uniqueId": "anime.edits", "nickname": "Anime Edits", "verified": true},
+                        "stats": {"followerCount": 120000}
+                      }
+                    }
+                  }
+                }</script>
+                </body></html>
+                """.trimIndent()
+              Response.Builder()
+                .request(chain.request())
+                .protocol(Protocol.HTTP_1_1)
+                .code(200)
+                .message("OK")
+                .body(ssrHtml.toResponseBody("text/html".toMediaType()))
+                .build()
+            }
+          }
+        )
+        .build()
+
+    val extractor = TikTokExtractor(hybridClient, CookieVault(context))
+    val events = mutableListOf<com.example.extractor.ScanEvent>()
+    extractor.resolveProfile("@anime.edits", com.example.extractor.ScanMode.LATEST_30, "0", 500L)
+      .collect { events.add(it) }
+
+    val verif = events.filterIsInstance<com.example.extractor.ScanEvent.VerificationNeeded>().firstOrNull()
+    assertNotNull(verif)
+    assertEquals("https://www.tiktok.com/@anime.edits", verif?.challengeUrl)
+    assertTrue(events.filterIsInstance<com.example.extractor.ScanEvent.Failed>().isEmpty())
+
+    // Now verify parsing the WebView payload returned by CaptchaVerificationDialog
+    val webViewJson =
+      """
+      {
+        "profile": {
+          "uniqueId": "anime.edits",
+          "nickname": "Anime Edits",
+          "avatarUrl": "https://cdn.example.com/avatar.jpg",
+          "followerText": "1.2M",
+          "verified": true
+        },
+        "items": [
+          {
+            "id": "7400000001",
+            "desc": "XHR Captured Edit",
+            "createTime": 1731000000,
+            "author": {"uniqueId": "anime.edits"},
+            "video": {
+              "duration": 22,
+              "cover": "https://cdn.example.com/c1.jpg",
+              "bitrateInfo": [
+                {"PlayAddr": {"UrlList": ["https://cdn.example.com/hd1.mp4"]}}
+              ]
+            },
+            "music": {"playUrl": "https://cdn.example.com/m1.mp3"},
+            "stats": {"playCount": 540000}
+          }
+        ],
+        "domItems": [
+          {
+            "id": "7400000001",
+            "handle": "anime.edits",
+            "isPhoto": false,
+            "url": "https://www.tiktok.com/@anime.edits/video/7400000001",
+            "thumb": "https://cdn.example.com/c1.jpg",
+            "title": "Duplicate DOM item",
+            "viewsText": "540K"
+          },
+          {
+            "id": "7400000002",
+            "handle": "anime.edits",
+            "isPhoto": false,
+            "url": "https://www.tiktok.com/@anime.edits/video/7400000002",
+            "thumb": "https://cdn.example.com/c2.jpg",
+            "title": "DOM Scraped Video",
+            "viewsText": "12.5K"
+          }
+        ]
+      }
+      """.trimIndent()
+
+    val parsed = extractor.parseWebViewPayload(webViewJson, "@anime.edits")
+    assertNotNull(parsed)
+    assertEquals("anime.edits", parsed?.first?.handle)
+    assertEquals(1_200_000L, parsed?.first?.followerCount)
+    assertEquals(2, parsed?.second?.size)
+    assertEquals("https://cdn.example.com/hd1.mp4", parsed?.second?.get(0)?.downloadUrlHd)
+    assertEquals("7400000002", parsed?.second?.get(1)?.externalId)
+    assertEquals(12_500L, parsed?.second?.get(1)?.viewCount)
+  }
+
+  @Test
+  fun channelRulesAndQueuePriorityReorderPersistInRoom() = runTest {
+    repository.saveOrUpdateProfile(
+      ProfileSummary(
+        platform = PlatformType.TIKTOK,
+        handle = "anime.edits",
+        displayName = "Anime Edits",
+        avatarUrl = "",
+        followerCount = 3_200_000L,
+        verified = true,
+      ),
+      totalScanned = 42,
+    )
+
+    val saved = repository.getChannelById("tiktok:anime.edits")!!
+    repository.updateChannelRules(
+      saved.copy(
+        autoDownloadNew = true,
+        minDurationSec = 30,
+        minViews = 10_000L,
+        preferHd = true,
+        audioMode = AudioMode.VIDEO_PLUS_MP3,
+      )
+    )
+    val updated = repository.getChannelById("tiktok:anime.edits")!!
+    assertTrue(updated.autoDownloadNew)
+    assertEquals(30, updated.minDurationSec)
+    assertEquals(10_000L, updated.minViews)
+    assertEquals(AudioMode.VIDEO_PLUS_MP3, updated.audioMode)
+
+    repository.enqueuePosts(
+      posts = listOf(
+        samplePost("vid1", "First"),
+        samplePost("vid2", "Second"),
+      ),
+      preferHd = true,
+      audioMode = AudioMode.KEEP_ORIGINAL,
+    )
+    repository.moveTaskToTop("tiktok:vid2")
+    val ordered = repository.downloadTasks.first()
+    assertEquals(listOf("tiktok:vid2", "tiktok:vid1"), ordered.map { it.id })
+    assertEquals(DownloadStatus.QUEUED, ordered.first().status)
+  }
+
+  @Test
+  fun movingAlbumPreservesDownloadedExternalIdHistory() = runTest {
+    repository.recordDownloadedMedia(
+      DownloadedMediaEntity(
+        id = "tiktok:vid777:VIDEO",
+        platformId = "tiktok",
+        externalId = "vid777",
+        channelHandle = "anime.edits",
+        title = "Sky is beautiful",
+        localUri = "content://media/external/video/media/777",
+        relativePath = "Movies/NexoDL/anime.edits/",
+        albumName = "@anime.edits",
+        mediaType = MediaType.VIDEO,
+        fileSizeBytes = 12_500_000L,
+        durationSec = 20,
+        viewCount = 8_700_000L,
+        yearMonth = "2026-12",
+      )
+    )
+
+    repository.updateMediaLocationAndAlbum(
+      id = "tiktok:vid777:VIDEO",
+      newUri = "content://media/external/video/media/778",
+      newRelativePath = "Movies/NexoDL/Favorites/",
+      newAlbum = "Favorites",
+    )
+
+    val ids = repository.observeDownloadedIds(PlatformType.TIKTOK).first()
+    assertEquals(listOf("vid777"), ids)
+    val item = repository.downloadedMedia.first().single()
+    assertEquals("Favorites", item.albumName)
+    assertEquals("Movies/NexoDL/Favorites/", item.relativePath)
+  }
+
+  @Test
+  fun onboardingAndFeatureDiscoveryRunOnceFlagsPersist() = runTest {
+    val prefsRepo = UserPreferencesRepository(context)
+    prefsRepo.resetTutorial()
+    val initial = prefsRepo.preferences.first()
+    assertFalse(initial.hasCompletedOnboarding)
+    assertFalse(initial.hasCompletedDiscovery)
+
+    prefsRepo.markOnboardingCompleted(true)
+    prefsRepo.markDiscoveryCompleted(true)
+
+    val after = prefsRepo.preferences.first()
+    assertTrue(after.hasCompletedOnboarding)
+    assertTrue(after.hasCompletedDiscovery)
+
+    prefsRepo.resetTutorial()
+    val reset = prefsRepo.preferences.first()
+    assertFalse(reset.hasCompletedOnboarding)
+    assertFalse(reset.hasCompletedDiscovery)
+  }
+
+  @Test
+  fun videoThumbnailLoaderHandlesMissingUrisAndAppProvidesImageLoader() {
+    assertNull(com.example.ui.components.loadVideoThumbnailBitmap(context, ""))
+    assertNull(com.example.ui.components.loadVideoThumbnailBitmap(context, "content://media/external/video/media/99999999"))
+    val app = context.applicationContext as NexoDlApp
+    assertNotNull(app.newImageLoader())
+  }
+
+  private fun samplePost(id: String, title: String) =
+    MediaPost(
+      platform = PlatformType.TIKTOK,
+      externalId = id,
+      channelHandle = "anime.edits",
+      title = title,
+      thumbnailUrl = "",
+      sourcePageUrl = "https://www.tiktok.com/@anime.edits/video/$id",
+      downloadUrlHd = "https://example.com/hd/$id.mp4",
+      downloadUrlSd = "https://example.com/sd/$id.mp4",
+      audioUrl = "https://example.com/audio/$id.mp3",
+      durationSec = 45,
+      viewCount = 25_000L,
+    )
+}

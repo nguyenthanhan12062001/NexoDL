@@ -1,0 +1,6 @@
+{
+  "name": "NexoDL",
+  "description": "Batch TikTok profile video downloader and media vault by Nguyen Thanh An, with extensible multi-platform extractor architecture.",
+  "requestFramePermissions": [],
+  "majorCapabilities": ["MAJOR_CAPABILITY_SERVER_SIDE_GEMINI_API"]
+}

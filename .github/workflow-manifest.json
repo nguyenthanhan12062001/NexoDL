@@ -1,0 +1,58 @@
+{
+  "schemaVersion": 1,
+  "currentWorkflowVersion": "wf-v1.0.0",
+  "tagPrefix": "wf-v",
+  "nodeRuntimeTarget": "node24",
+  "node24Enforcement": {
+    "envFlag": "FORCE_JAVASCRIPT_ACTIONS_TO_NODE24",
+    "requiredValue": "true",
+    "reason": "GitHub deprecated Node.js 20 for JavaScript Actions starting 2026-09-23"
+  },
+  "changeClassificationPolicy": {
+    "patch": "Bug fixes, step wording, log improvements, or non-breaking YAML tweaks; milestone tag optional.",
+    "compatible": "Adding new validation steps, optional inputs, or non-breaking jobs; bump minor wf-vX.Y.0.",
+    "breaking": "Changing workflow_call inputs/outputs, required secrets, permissions scope, artifact paths, or release tag rules; bump major wf-vX.0.0 and verify backward compatibility."
+  },
+  "trackedPaths": [
+    ".github/workflows/",
+    ".github/actions/",
+    ".github/workflow-manifest.json",
+    "scripts/ci/",
+    "version.json"
+  ],
+  "workflows": {
+    "ci-validate.yml": {
+      "purpose": "Validates version.json, Git version history, workflow YAML, and runs JVM unit tests.",
+      "triggers": ["push", "pull_request", "workflow_dispatch"],
+      "permissions": ["contents:read"]
+    },
+    "reusable-android-build.yml": {
+      "purpose": "Reusable signed/unsigned Android build producing APK/AAB + provenance.json for stable or beta channel.",
+      "triggers": ["workflow_call"],
+      "permissions": ["contents:read"]
+    },
+    "release-stable.yml": {
+      "purpose": "Validates history and publishes official Stable GitHub Release marked Latest.",
+      "triggers": ["push:tags:v* (excluding *-beta*)", "workflow_dispatch"],
+      "permissions": ["contents:write"]
+    },
+    "release-beta.yml": {
+      "purpose": "Validates history and publishes independent Beta GitHub Pre-release without replacing Stable Latest.",
+      "triggers": ["push:tags:v*-beta*", "workflow_dispatch"],
+      "permissions": ["contents:write"]
+    },
+    "workflow-audit.yml": {
+      "purpose": "Audits CI/CD YAML changes, detects breaking workflow diffs, and enforces Node 24 readiness.",
+      "triggers": ["pull_request", "push", "workflow_dispatch"],
+      "permissions": ["contents:read"]
+    }
+  },
+  "milestones": [
+    {
+      "workflowVersion": "wf-v1.0.0",
+      "date": "2026-12-05",
+      "changeType": "compatible",
+      "summary": "Initial separated CI validation, reusable Node-24-ready Android build, independent Stable/Beta release pipelines, provenance tracking, and workflow audit/rollback tooling."
+    }
+  ]
+}

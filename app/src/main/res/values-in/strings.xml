@@ -1,0 +1,172 @@
+<resources>
+    <string name="app_name">NexoDL</string>
+    <string name="app_tagline">Pindai profil • Unduh massal • Tanpa watermark</string>
+
+    <!-- Navigation -->
+    <string name="nav_scan">Pindai</string>
+    <string name="nav_downloads">Unduhan</string>
+    <string name="nav_library">Pustaka</string>
+    <string name="nav_channels">Saluran</string>
+
+    <!-- Common -->
+    <string name="action_cancel">Batal</string>
+    <string name="action_confirm">Konfirmasi</string>
+    <string name="action_save">Simpan</string>
+    <string name="action_close">Tutup</string>
+    <string name="action_retry">Coba lagi</string>
+    <string name="action_stop">Berhenti</string>
+    <string name="action_pause">Jeda</string>
+    <string name="action_resume">Lanjutkan</string>
+    <string name="action_delete">Hapus</string>
+    <string name="action_share">Bagikan</string>
+    <string name="action_copy">Salin</string>
+    <string name="action_back">Kembali</string>
+    <string name="action_skip">Lewati</string>
+    <string name="action_next">Berikutnya</string>
+    <string name="action_done">Selesai</string>
+
+    <!-- Scanner Tab -->
+    <string name="scan_input_hint">\@username, tiktok.com/\@..., atau vt.tiktok.com/...</string>
+    <string name="scan_paste">Tempel Cepat</string>
+    <string name="scan_start">Pindai</string>
+    <string name="scan_mode_latest_30">30 Terbaru</string>
+    <string name="scan_mode_all">Semua Profil</string>
+    <string name="scan_save_channel">Simpan Saluran</string>
+    <string name="scan_channel_saved">Tersimpan</string>
+    <string name="scan_channel_rules">Aturan</string>
+    <string name="scan_followers">Pengikut</string>
+    <string name="scan_videos_found">Video Dipindai</string>
+    <string name="scan_select_all">Pilih Semua</string>
+    <string name="scan_skip_downloaded">Lewati Terunduh</string>
+    <string name="scan_select_latest_30">30 Baru Teratas</string>
+    <string name="scan_downloaded_badge">Terunduh</string>
+    <string name="scan_download_selected">Unduh %1$d Terpilih</string>
+    <string name="scan_empty_title">Siap Memindai Profil</string>
+    <string name="scan_empty_desc">Tempel URL profil TikTok, \@username, atau bagikan langsung dari TikTok. Siap diperluas untuk Douyin, IG, YouTube &amp; Facebook.</string>
+    <string name="view_mode_grid2">Grid 2 Kolom</string>
+    <string name="view_mode_grid3">Grid 3 Kolom</string>
+    <string name="view_mode_list">Tampilan Daftar</string>
+
+    <!-- Downloads Tab -->
+    <string name="dl_title">Pusat Unduhan</string>
+    <string name="dl_subtitle">Prioritas antrean, coba ulang otomatis &amp; progres</string>
+    <string name="dl_stat_active">Aktif</string>
+    <string name="dl_stat_queued">Antre</string>
+    <string name="dl_stat_completed">Selesai</string>
+    <string name="dl_stat_failed">Gagal</string>
+    <string name="dl_pause_all">Jeda Semua</string>
+    <string name="dl_resume_all">Lanjut Semua</string>
+    <string name="dl_retry_failed">Ulangi Gagal</string>
+    <string name="dl_clear_done">Bersihkan Selesai</string>
+    <string name="dl_filter_all">Semua</string>
+    <string name="dl_filter_active">Mengunduh</string>
+    <string name="dl_filter_queued">Mengantre</string>
+    <string name="dl_filter_completed">Selesai</string>
+    <string name="dl_filter_failed">Gagal</string>
+    <string name="dl_filter_paused">Dijeda</string>
+    <string name="dl_move_top">Pindah ke Atas</string>
+    <string name="dl_waiting_network">Menunggu jaringan…</string>
+    <string name="dl_retrying_in">Mencoba lagi (%1$d/3) dalam %2$dd…</string>
+    <string name="dl_empty_title">Antrean Unduhan Kosong</string>
+    <string name="dl_empty_desc">Pilih video di tab Pindai atau periksa saluran tersimpan untuk mulai mengunduh massal.</string>
+
+    <!-- Library & Player & Storage -->
+    <string name="lib_title">Pustaka Media</string>
+    <string name="lib_subtitle">Pemutar offline, album &amp; file perangkat</string>
+    <string name="lib_storage_btn">Penyimpanan</string>
+    <string name="lib_search_hint">Cari video, \@saluran, album…</string>
+    <string name="lib_filter_all">Semua</string>
+    <string name="lib_filter_video">Video</string>
+    <string name="lib_filter_photo">Foto</string>
+    <string name="lib_filter_audio">MP3</string>
+    <string name="lib_group_all">Semua Media</string>
+    <string name="lib_group_channel">Per Saluran</string>
+    <string name="lib_group_month">Tahun / Bulan</string>
+    <string name="lib_group_album">Album</string>
+    <string name="lib_move_album">Pindah ke Album</string>
+    <string name="lib_album_hint">Masukkan nama album (mis. ReferensiEdit)</string>
+    <string name="lib_empty_title">Belum Ada Media Tersimpan</string>
+    <string name="lib_empty_desc">Video, slide foto, dan audio MP3 yang diunduh tampil di sini dengan pemutaran offline &amp; manajemen album.</string>
+    <string name="player_speed">Kecepatan</string>
+    <string name="player_rotate">Putar</string>
+    <string name="player_autoplay_on">Putar Lanjut AKTIF</string>
+    <string name="player_autoplay_off">Putar Lanjut MATI</string>
+    <string name="player_file_missing">File tidak ditemukan di penyimpanan perangkat</string>
+    <string name="storage_title">Pengelola Penyimpanan</string>
+    <string name="storage_total_used">Total Terunduh</string>
+    <string name="storage_total_files">File Media</string>
+    <string name="storage_device_free">Ruang Kosong Perangkat</string>
+    <string name="storage_by_channel">Per Saluran</string>
+    <string name="storage_duplicates">Media Duplikat (%1$d)</string>
+    <string name="storage_clean_duplicates">Bersihkan Duplikat</string>
+    <string name="storage_delete_selected">Hapus %1$d (%2$s)</string>
+    <string name="storage_confirm_delete">Hapus permanen %1$d file media terpilih dari penyimpanan perangkat?</string>
+
+    <!-- Channels, Rules, Settings, About -->
+    <string name="ch_title">Saluran &amp; Pengaturan</string>
+    <string name="ch_subtitle">Kreator tersimpan, aturan unduhan &amp; info aplikasi</string>
+    <string name="ch_saved_header">Saluran Tersimpan (%1$d)</string>
+    <string name="ch_check_new">Periksa Video Baru</string>
+    <string name="ch_platforms_header">Platform Didukung</string>
+    <string name="ch_platform_coming_soon">Arsitektur Siap (Segera Hadir)</string>
+    <string name="ch_empty_title">Belum Ada Saluran Tersimpan</string>
+    <string name="ch_empty_desc">Simpan saluran saat memindai untuk memantau unggahan baru dan menerapkan aturan unduh otomatis.</string>
+    <string name="rules_title">Aturan Unduhan</string>
+    <string name="rules_auto_new">Antrekan video baru otomatis</string>
+    <string name="rules_min_duration">Lewati lebih pendek dari (detik)</string>
+    <string name="rules_min_views">Minimal penayangan</string>
+    <string name="rules_prefer_hd">Utamakan HD tanpa watermark</string>
+    <string name="rules_audio_mode">Penanganan audio</string>
+    <string name="rules_audio_keep">Pertahankan audio video asli</string>
+    <string name="rules_audio_plus_mp3">Simpan video + ekstrak MP3</string>
+    <string name="rules_audio_only">Hanya audio MP3</string>
+
+    <string name="settings_title">Pengaturan Lanjutan</string>
+    <string name="settings_subtitle">Konkurensi, tata letak folder &amp; bahasa</string>
+    <string name="settings_concurrent">Unduhan Bersamaan</string>
+    <string name="settings_delay">Jeda Pindai Halaman</string>
+    <string name="settings_folder_org">Pengaturan Folder</string>
+    <string name="settings_org_channel">Berdasarkan \@username</string>
+    <string name="settings_org_month">Berdasarkan Tahun / Bulan</string>
+    <string name="settings_org_type">Berdasarkan Jenis Media</string>
+    <string name="settings_language">Bahasa</string>
+    <string name="settings_lang_system">Default Sistem</string>
+    <string name="settings_lang_en">English</string>
+    <string name="settings_lang_vi">Tiếng Việt</string>
+    <string name="settings_lang_id">Bahasa Indonesia</string>
+
+    <string name="about_title">Tentang NexoDL</string>
+    <string name="about_author_label">Penulis</string>
+    <string name="about_author_name">Nguyen Thanh An</string>
+    <string name="about_package_label">ID Paket</string>
+    <string name="about_version_label">Versi</string>
+    <string name="about_desc">NexoDL adalah pengunduh media massal pribadi dan brankas media offline dengan arsitektur Extractor modular—dimulai dari pemindaian profil TikTok, coba ulang otomatis cerdas, pemutar bawaan, dan siap berkembang ke Douyin, Instagram, YouTube, serta Facebook.</string>
+    <string name="about_replay_onboarding">Ulangi Pengenalan &amp; Tur</string>
+
+    <!-- Live Status, Log & Captcha -->
+    <string name="log_title">Log Aktivitas Langsung</string>
+    <string name="log_copied">Log aktivitas disalin</string>
+    <string name="captcha_title">Verifikasi Manusia</string>
+    <string name="captcha_desc">Selesaikan verifikasi di bawah agar NexoDL dapat menyimpan cookie sesi dan melanjutkan otomatis.</string>
+    <string name="captcha_done_btn">Terverifikasi — Lanjutkan</string>
+    <string name="captcha_detected_videos">Terdeteksi %1$d video — siap diimpor</string>
+    <string name="captcha_import_btn">Impor %1$d Video &amp; Lanjutkan</string>
+
+    <!-- Onboarding & Feature Discovery -->
+    <string name="onb_welcome_1_title">Pindai Profil Massal</string>
+    <string name="onb_welcome_1_desc">Tempel tautan profil atau bagikan dari TikTok untuk memuat video halaman demi halaman tanpa watermark.</string>
+    <string name="onb_welcome_2_title">Coba Ulang Tangguh &amp; Log Langsung</string>
+    <string name="onb_welcome_2_desc">Coba ulang backoff cerdas, lanjut otomatis saat Wi-Fi/4G kembali, popup Captcha tersembunyi, dan konsol langsung.</string>
+    <string name="onb_welcome_3_title">Brankas Offline &amp; Pemutar Pro</string>
+    <string name="onb_welcome_3_desc">Kelompokkan per saluran, album, atau bulan—tonton dengan kontrol kecepatan, rotasi, dan bersihkan ruang aman.</string>
+    <string name="onb_start_tour">Mulai Tur Interaktif</string>
+    <string name="disc_step_1_title">1. Tempel Tautan &amp; Pilih Mode</string>
+    <string name="disc_step_1_desc">Tempel \@username atau tautan di sini, pilih 30 Terbaru atau Semua Profil, dan lihat hasil mengalir langsung.</string>
+    <string name="disc_step_2_title">2. Ruang Kerja 4 Tab Modular</string>
+    <string name="disc_step_2_desc">Beralih mulus antara Pindai, Pusat Unduhan (seret untuk prioritas), Pustaka Media, dan Saluran Tersimpan.</string>
+    <string name="disc_step_3_title">3. Dok Aktivitas &amp; Konsol Langsung</string>
+    <string name="disc_step_3_desc">Saat NexoDL memindai atau mengunduh, progres tampil di bawah—ketuk kapan saja untuk melihat log lengkap.</string>
+    <string name="disc_step_4_title">4. Aturan, Penyimpanan &amp; Multibahasa</string>
+    <string name="disc_step_4_desc">Atur aturan unduh per saluran, ganti bahasa Inggris/Vietnam/Indonesia, dan cek statistik penyimpanan.</string>
+    <string name="disc_finish">Mulai Gunakan NexoDL</string>
+</resources>

@@ -1,0 +1,350 @@
+package com.example.ui.components
+
+import androidx.compose.foundation.BorderStroke
+import androidx.compose.foundation.layout.Arrangement
+import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.ExperimentalLayoutApi
+import androidx.compose.foundation.layout.FlowRow
+import androidx.compose.foundation.layout.Row
+import androidx.compose.foundation.layout.Spacer
+import androidx.compose.foundation.layout.fillMaxWidth
+import androidx.compose.foundation.layout.height
+import androidx.compose.foundation.layout.padding
+import androidx.compose.foundation.layout.size
+import androidx.compose.foundation.rememberScrollState
+import androidx.compose.foundation.shape.RoundedCornerShape
+import androidx.compose.foundation.text.KeyboardOptions
+import androidx.compose.foundation.verticalScroll
+import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.rounded.Settings
+import androidx.compose.material.icons.rounded.Tune
+import androidx.compose.material3.Button
+import androidx.compose.material3.ExperimentalMaterial3Api
+import androidx.compose.material3.FilterChip
+import androidx.compose.material3.FilterChipDefaults
+import androidx.compose.material3.HorizontalDivider
+import androidx.compose.material3.Icon
+import androidx.compose.material3.MaterialTheme
+import androidx.compose.material3.ModalBottomSheet
+import androidx.compose.material3.OutlinedTextField
+import androidx.compose.material3.Surface
+import androidx.compose.material3.Switch
+import androidx.compose.material3.Text
+import androidx.compose.runtime.Composable
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableIntStateOf
+import androidx.compose.runtime.mutableLongStateOf
+import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.remember
+import androidx.compose.runtime.setValue
+import androidx.compose.ui.Alignment
+import androidx.compose.ui.Modifier
+import androidx.compose.ui.platform.testTag
+import androidx.compose.ui.res.stringResource
+import androidx.compose.ui.text.input.KeyboardType
+import androidx.compose.ui.unit.dp
+import com.example.R
+import com.example.data.local.AppLanguage
+import com.example.data.local.AppPreferences
+import com.example.data.local.AudioMode
+import com.example.data.local.FolderOrganizationMode
+import com.example.data.local.SavedChannelEntity
+import com.example.ui.theme.NexoSpacing
+import com.example.ui.theme.NexoTheme
+
+@OptIn(ExperimentalMaterial3Api::class, ExperimentalLayoutApi::class)
+@Composable
+fun ChannelRulesSheet(
+  channel: SavedChannelEntity,
+  onDismiss: () -> Unit,
+  onSave: (SavedChannelEntity) -> Unit,
+) {
+  val colors = NexoTheme.colors
+  var autoNew by remember(channel.id) { mutableStateOf(channel.autoDownloadNew) }
+  var minDurText by remember(channel.id) { mutableStateOf(channel.minDurationSec.toString()) }
+  var minViewsText by remember(channel.id) { mutableStateOf(channel.minViews.toString()) }
+  var preferHd by remember(channel.id) { mutableStateOf(channel.preferHd) }
+  var audioMode by remember(channel.id) { mutableStateOf(channel.audioMode) }
+
+  ModalBottomSheet(
+    onDismissRequest = onDismiss,
+    containerColor = colors.surface,
+    contentColor = colors.textPrimary,
+  ) {
+    Column(
+      modifier =
+        Modifier
+          .fillMaxWidth()
+          .verticalScroll(rememberScrollState())
+          .padding(horizontal = NexoSpacing.md)
+          .padding(top = NexoSpacing.xs, bottom = NexoSpacing.xl)
+          .testTag("channel_rules_sheet"),
+      verticalArrangement = Arrangement.spacedBy(NexoSpacing.sm),
+    ) {
+      Row(
+        verticalAlignment = Alignment.CenterVertically,
+        horizontalArrangement = Arrangement.spacedBy(12.dp),
+      ) {
+        Surface(
+          shape = RoundedCornerShape(12.dp),
+          color = colors.primary.copy(alpha = 0.14f),
+          border = BorderStroke(1.dp, colors.primary.copy(alpha = 0.3f)),
+          modifier = Modifier.size(42.dp),
+        ) {
+          Icon(
+            imageVector = Icons.Rounded.Tune,
+            contentDescription = null,
+            tint = colors.primaryGlow,
+            modifier = Modifier.padding(9.dp),
+          )
+        }
+        Column(verticalArrangement = Arrangement.spacedBy(2.dp)) {
+          Text(
+            text = stringResource(R.string.rules_title),
+            style = MaterialTheme.typography.headlineMedium,
+            color = colors.textPrimary,
+          )
+          Text(
+            text = "@${channel.channelHandle}",
+            style = MaterialTheme.typography.bodyMedium,
+            color = colors.infoCyan,
+          )
+        }
+      }
+      HorizontalDivider(color = colors.borderSubtle)
+
+      Row(
+        modifier = Modifier.fillMaxWidth(),
+        verticalAlignment = Alignment.CenterVertically,
+        horizontalArrangement = Arrangement.SpaceBetween,
+      ) {
+        Text(stringResource(R.string.rules_auto_new), style = MaterialTheme.typography.bodyLarge, color = colors.textPrimary)
+        Switch(checked = autoNew, onCheckedChange = { autoNew = it })
+      }
+
+      Row(
+        modifier = Modifier.fillMaxWidth(),
+        verticalAlignment = Alignment.CenterVertically,
+        horizontalArrangement = Arrangement.SpaceBetween,
+      ) {
+        Text(stringResource(R.string.rules_prefer_hd), style = MaterialTheme.typography.bodyLarge, color = colors.textPrimary)
+        Switch(checked = preferHd, onCheckedChange = { preferHd = it })
+      }
+
+      OutlinedTextField(
+        value = minDurText,
+        onValueChange = { minDurText = it.filter(Char::isDigit) },
+        label = { Text(stringResource(R.string.rules_min_duration)) },
+        keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Number),
+        singleLine = true,
+        shape = RoundedCornerShape(12.dp),
+        modifier = Modifier.fillMaxWidth(),
+      )
+
+      OutlinedTextField(
+        value = minViewsText,
+        onValueChange = { minViewsText = it.filter(Char::isDigit) },
+        label = { Text(stringResource(R.string.rules_min_views)) },
+        keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Number),
+        singleLine = true,
+        shape = RoundedCornerShape(12.dp),
+        modifier = Modifier.fillMaxWidth(),
+      )
+
+      Text(stringResource(R.string.rules_audio_mode), style = MaterialTheme.typography.labelLarge, color = colors.textSecondary)
+      FlowRow(
+        horizontalArrangement = Arrangement.spacedBy(8.dp),
+        verticalArrangement = Arrangement.spacedBy(6.dp),
+      ) {
+        listOf(
+          AudioMode.KEEP_ORIGINAL to R.string.rules_audio_keep,
+          AudioMode.VIDEO_PLUS_MP3 to R.string.rules_audio_plus_mp3,
+          AudioMode.MP3_ONLY to R.string.rules_audio_only,
+        ).forEach { (mode, labelRes) ->
+          FilterChip(
+            selected = audioMode == mode,
+            onClick = { audioMode = mode },
+            label = { Text(stringResource(labelRes), style = MaterialTheme.typography.labelSmall) },
+            colors = FilterChipDefaults.filterChipColors(selectedContainerColor = colors.primary),
+          )
+        }
+      }
+
+      Spacer(Modifier.height(NexoSpacing.xs))
+      Button(
+        onClick = {
+          onSave(
+            channel.copy(
+              autoDownloadNew = autoNew,
+              minDurationSec = minDurText.toIntOrNull() ?: 0,
+              minViews = minViewsText.toLongOrNull() ?: 0L,
+              preferHd = preferHd,
+              audioMode = audioMode,
+            )
+          )
+          onDismiss()
+        },
+        modifier = Modifier.fillMaxWidth().testTag("save_channel_rules_btn"),
+      ) {
+        Text(stringResource(R.string.action_save))
+      }
+    }
+  }
+}
+
+@OptIn(ExperimentalMaterial3Api::class, ExperimentalLayoutApi::class)
+@Composable
+fun AdvancedSettingsSheet(
+  prefs: AppPreferences,
+  onDismiss: () -> Unit,
+  onConcurrentChange: (Int) -> Unit,
+  onDelayChange: (Long) -> Unit,
+  onPreferHdChange: (Boolean) -> Unit,
+  onSaveMp3Change: (Boolean) -> Unit,
+  onFolderOrgChange: (FolderOrganizationMode) -> Unit,
+  onLanguageChange: (AppLanguage) -> Unit,
+) {
+  val colors = NexoTheme.colors
+  var concurrent by remember(prefs.concurrentDownloads) { mutableIntStateOf(prefs.concurrentDownloads) }
+  var delayMs by remember(prefs.scanDelayMs) { mutableLongStateOf(prefs.scanDelayMs) }
+
+  ModalBottomSheet(
+    onDismissRequest = onDismiss,
+    containerColor = colors.surface,
+    contentColor = colors.textPrimary,
+  ) {
+    Column(
+      modifier =
+        Modifier
+          .fillMaxWidth()
+          .verticalScroll(rememberScrollState())
+          .padding(horizontal = NexoSpacing.md)
+          .padding(top = NexoSpacing.xs, bottom = NexoSpacing.xl)
+          .testTag("advanced_settings_sheet"),
+      verticalArrangement = Arrangement.spacedBy(NexoSpacing.sm),
+    ) {
+      Row(
+        verticalAlignment = Alignment.CenterVertically,
+        horizontalArrangement = Arrangement.spacedBy(12.dp),
+      ) {
+        Surface(
+          shape = RoundedCornerShape(12.dp),
+          color = colors.primary.copy(alpha = 0.14f),
+          border = BorderStroke(1.dp, colors.primary.copy(alpha = 0.3f)),
+          modifier = Modifier.size(42.dp),
+        ) {
+          Icon(
+            imageVector = Icons.Rounded.Settings,
+            contentDescription = null,
+            tint = colors.primaryGlow,
+            modifier = Modifier.padding(9.dp),
+          )
+        }
+        Column(verticalArrangement = Arrangement.spacedBy(2.dp)) {
+          Text(
+            text = stringResource(R.string.settings_title),
+            style = MaterialTheme.typography.headlineMedium,
+            color = colors.textPrimary,
+          )
+          Text(
+            text = stringResource(R.string.settings_subtitle),
+            style = MaterialTheme.typography.bodyMedium,
+            color = colors.textSecondary,
+          )
+        }
+      }
+      HorizontalDivider(color = colors.borderSubtle)
+
+      Text(stringResource(R.string.settings_concurrent), style = MaterialTheme.typography.labelLarge, color = colors.textSecondary)
+      Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+        listOf(1, 2, 3).forEach { count ->
+          FilterChip(
+            selected = concurrent == count,
+            onClick = {
+              concurrent = count
+              onConcurrentChange(count)
+            },
+            label = { Text("$count") },
+            colors = FilterChipDefaults.filterChipColors(selectedContainerColor = colors.primary),
+          )
+        }
+      }
+
+      Text(stringResource(R.string.settings_delay), style = MaterialTheme.typography.labelLarge, color = colors.textSecondary)
+      FlowRow(
+        horizontalArrangement = Arrangement.spacedBy(8.dp),
+        verticalArrangement = Arrangement.spacedBy(6.dp),
+      ) {
+        listOf(500L to "0.5s", 1000L to "1.0s", 1500L to "1.5s", 2000L to "2.0s").forEach { (ms, label) ->
+          FilterChip(
+            selected = delayMs == ms,
+            onClick = {
+              delayMs = ms
+              onDelayChange(ms)
+            },
+            label = { Text(label) },
+            colors = FilterChipDefaults.filterChipColors(selectedContainerColor = colors.primary),
+          )
+        }
+      }
+
+      Row(
+        modifier = Modifier.fillMaxWidth(),
+        verticalAlignment = Alignment.CenterVertically,
+        horizontalArrangement = Arrangement.SpaceBetween,
+      ) {
+        Text(stringResource(R.string.rules_prefer_hd), style = MaterialTheme.typography.bodyLarge, color = colors.textPrimary)
+        Switch(checked = prefs.preferHd, onCheckedChange = onPreferHdChange)
+      }
+
+      Row(
+        modifier = Modifier.fillMaxWidth(),
+        verticalAlignment = Alignment.CenterVertically,
+        horizontalArrangement = Arrangement.SpaceBetween,
+      ) {
+        Text(stringResource(R.string.rules_audio_plus_mp3), style = MaterialTheme.typography.bodyLarge, color = colors.textPrimary)
+        Switch(checked = prefs.saveAudioMp3, onCheckedChange = onSaveMp3Change)
+      }
+
+      Text(stringResource(R.string.settings_folder_org), style = MaterialTheme.typography.labelLarge, color = colors.textSecondary)
+      FlowRow(
+        horizontalArrangement = Arrangement.spacedBy(8.dp),
+        verticalArrangement = Arrangement.spacedBy(6.dp),
+      ) {
+        listOf(
+          FolderOrganizationMode.BY_CHANNEL to R.string.settings_org_channel,
+          FolderOrganizationMode.BY_YEAR_MONTH to R.string.settings_org_month,
+          FolderOrganizationMode.BY_MEDIA_TYPE to R.string.settings_org_type,
+        ).forEach { (mode, labelRes) ->
+          FilterChip(
+            selected = prefs.folderOrganization == mode,
+            onClick = { onFolderOrgChange(mode) },
+            label = { Text(stringResource(labelRes), style = MaterialTheme.typography.labelSmall) },
+            colors = FilterChipDefaults.filterChipColors(selectedContainerColor = colors.primary),
+          )
+        }
+      }
+
+      Text(stringResource(R.string.settings_language), style = MaterialTheme.typography.labelLarge, color = colors.textSecondary)
+      FlowRow(
+        horizontalArrangement = Arrangement.spacedBy(8.dp),
+        verticalArrangement = Arrangement.spacedBy(6.dp),
+      ) {
+        listOf(
+          AppLanguage.SYSTEM to R.string.settings_lang_system,
+          AppLanguage.ENGLISH to R.string.settings_lang_en,
+          AppLanguage.VIETNAMESE to R.string.settings_lang_vi,
+          AppLanguage.INDONESIAN to R.string.settings_lang_id,
+        ).forEach { (lang, labelRes) ->
+          FilterChip(
+            selected = prefs.language == lang,
+            onClick = { onLanguageChange(lang) },
+            label = { Text(stringResource(labelRes), style = MaterialTheme.typography.labelSmall) },
+            colors = FilterChipDefaults.filterChipColors(selectedContainerColor = colors.primary),
+            modifier = Modifier.testTag("lang_chip_${lang.code}"),
+          )
+        }
+      }
+    }
+  }
+}

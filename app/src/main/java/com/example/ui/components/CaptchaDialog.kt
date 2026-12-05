@@ -1,0 +1,557 @@
+package com.example.ui.components
+
+import android.annotation.SuppressLint
+import android.graphics.Bitmap
+import android.net.Uri
+import android.webkit.CookieManager
+import android.webkit.WebChromeClient
+import android.webkit.WebResourceError
+import android.webkit.WebResourceRequest
+import android.webkit.WebSettings
+import android.webkit.WebView
+import android.webkit.WebViewClient
+import androidx.compose.foundation.BorderStroke
+import androidx.compose.foundation.background
+import androidx.compose.foundation.layout.Arrangement
+import androidx.compose.foundation.layout.Box
+import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.Row
+import androidx.compose.foundation.layout.Spacer
+import androidx.compose.foundation.layout.fillMaxHeight
+import androidx.compose.foundation.layout.fillMaxSize
+import androidx.compose.foundation.layout.fillMaxWidth
+import androidx.compose.foundation.layout.height
+import androidx.compose.foundation.layout.padding
+import androidx.compose.foundation.layout.size
+import androidx.compose.foundation.layout.width
+import androidx.compose.foundation.shape.RoundedCornerShape
+import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.rounded.CheckCircle
+import androidx.compose.material.icons.rounded.Close
+import androidx.compose.material.icons.rounded.Refresh
+import androidx.compose.material.icons.rounded.VerifiedUser
+import androidx.compose.material.icons.rounded.WifiOff
+import androidx.compose.material3.Button
+import androidx.compose.material3.Icon
+import androidx.compose.material3.IconButton
+import androidx.compose.material3.MaterialTheme
+import androidx.compose.material3.OutlinedButton
+import androidx.compose.material3.Surface
+import androidx.compose.material3.Text
+import androidx.compose.runtime.Composable
+import androidx.compose.runtime.LaunchedEffect
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableIntStateOf
+import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.remember
+import androidx.compose.runtime.setValue
+import androidx.compose.ui.Alignment
+import androidx.compose.ui.Modifier
+import androidx.compose.ui.platform.testTag
+import androidx.compose.ui.res.stringResource
+import androidx.compose.ui.text.style.TextAlign
+import androidx.compose.ui.unit.dp
+import androidx.compose.ui.viewinterop.AndroidView
+import androidx.compose.ui.window.Dialog
+import androidx.compose.ui.window.DialogProperties
+import com.example.R
+import com.example.download.CaptchaPrompt
+import com.example.extractor.TikTokExtractor
+import com.example.ui.theme.NexoSpacing
+import com.example.ui.theme.NexoTheme
+import kotlinx.coroutines.delay
+import org.json.JSONTokener
+
+/**
+ * Hidden by default; opens ONLY when VerificationRequired is triggered so the user can solve
+ * a Captcha/challenge or render a JS-protected feed inside a real WebView and import cookies + videos.
+ */
+@SuppressLint("SetJavaScriptEnabled")
+@Composable
+fun CaptchaVerificationDialog(
+  prompt: CaptchaPrompt?,
+  onVerified: (url: String, extractedJson: String) -> Unit,
+  onDismiss: () -> Unit,
+) {
+  if (prompt == null) return
+  val colors = NexoTheme.colors
+  val safeInitialUrl = remember(prompt.challengeUrl) { normalizeHttpUrl(prompt.challengeUrl) }
+  var currentUrl by remember(safeInitialUrl) { mutableStateOf(safeInitialUrl) }
+  var webError by remember(safeInitialUrl) { mutableStateOf<String?>(null) }
+  var webViewRef by remember { mutableStateOf<WebView?>(null) }
+  var detectedVideos by remember(safeInitialUrl) { mutableIntStateOf(0) }
+
+  LaunchedEffect(webViewRef, safeInitialUrl) {
+    while (true) {
+      delay(1000L)
+      val wv = webViewRef ?: continue
+      wv.evaluateJavascript("window.__nexoCountDetected ? window.__nexoCountDetected() : 0") { raw ->
+        val parsed = raw?.trim()?.toIntOrNull() ?: 0
+        detectedVideos = parsed
+      }
+    }
+  }
+
+  Dialog(
+    onDismissRequest = onDismiss,
+    properties = DialogProperties(usePlatformDefaultWidth = false),
+  ) {
+    Surface(
+      modifier =
+        Modifier
+          .fillMaxWidth()
+          .fillMaxHeight(0.86f)
+          .padding(horizontal = 10.dp, vertical = 14.dp)
+          .testTag("captcha_webview_dialog"),
+      shape = RoundedCornerShape(20.dp),
+      color = colors.surface,
+      border = BorderStroke(1.dp, colors.primary.copy(alpha = 0.5f)),
+    ) {
+      Column(modifier = Modifier.fillMaxSize().padding(12.dp)) {
+        Row(
+          modifier = Modifier.fillMaxWidth(),
+          verticalAlignment = Alignment.CenterVertically,
+          horizontalArrangement = Arrangement.SpaceBetween,
+        ) {
+          Row(
+            verticalAlignment = Alignment.CenterVertically,
+            horizontalArrangement = Arrangement.spacedBy(8.dp),
+          ) {
+            Icon(Icons.Rounded.VerifiedUser, contentDescription = null, tint = colors.warningAmber)
+            Text(
+              text = stringResource(R.string.captcha_title),
+              style = MaterialTheme.typography.titleMedium,
+              color = colors.textPrimary,
+            )
+          }
+          Row {
+            IconButton(
+              onClick = {
+                webError = null
+                webViewRef?.loadUrl(currentUrl)
+              },
+            ) {
+              Icon(Icons.Rounded.Refresh, contentDescription = stringResource(R.string.action_retry))
+            }
+            IconButton(onClick = onDismiss) {
+              Icon(Icons.Rounded.Close, contentDescription = stringResource(R.string.action_close))
+            }
+          }
+        }
+        Text(
+          text = stringResource(R.string.captcha_desc),
+          style = MaterialTheme.typography.bodyMedium,
+          color = colors.textSecondary,
+        )
+        if (detectedVideos > 0) {
+          Spacer(Modifier.height(NexoSpacing.xs))
+          Surface(
+            shape = RoundedCornerShape(10.dp),
+            color = colors.successEmerald.copy(alpha = 0.14f),
+            border = BorderStroke(1.dp, colors.successEmerald.copy(alpha = 0.5f)),
+          ) {
+            Row(
+              modifier = Modifier.fillMaxWidth().padding(horizontal = 10.dp, vertical = 6.dp),
+              verticalAlignment = Alignment.CenterVertically,
+              horizontalArrangement = Arrangement.spacedBy(6.dp),
+            ) {
+              Icon(
+                imageVector = Icons.Rounded.CheckCircle,
+                contentDescription = null,
+                tint = colors.successEmerald,
+                modifier = Modifier.size(16.dp),
+              )
+              Text(
+                text = stringResource(R.string.captcha_detected_videos, detectedVideos),
+                style = MaterialTheme.typography.labelSmall,
+                color = colors.successEmerald,
+              )
+            }
+          }
+        }
+        Spacer(Modifier.height(NexoSpacing.sm))
+        Surface(
+          modifier = Modifier.fillMaxWidth().weight(1f),
+          shape = RoundedCornerShape(14.dp),
+          border = BorderStroke(1.dp, colors.borderSubtle),
+        ) {
+          Box(modifier = Modifier.fillMaxSize()) {
+            AndroidView(
+              factory = { ctx ->
+                WebView(ctx).apply {
+                  webViewRef = this
+                  CookieManager.getInstance().setAcceptCookie(true)
+                  CookieManager.getInstance().setAcceptThirdPartyCookies(this, true)
+                  settings.javaScriptEnabled = true
+                  settings.domStorageEnabled = true
+                  settings.useWideViewPort = true
+                  settings.loadWithOverviewMode = true
+                  settings.setSupportZoom(true)
+                  settings.builtInZoomControls = true
+                  settings.displayZoomControls = false
+                  settings.layoutAlgorithm = WebSettings.LayoutAlgorithm.TEXT_AUTOSIZING
+                  settings.mixedContentMode = WebSettings.MIXED_CONTENT_COMPATIBILITY_MODE
+                  settings.userAgentString = TikTokExtractor.USER_AGENT
+                  setInitialScale(0)
+                  webChromeClient = WebChromeClient()
+                  webViewClient =
+                    object : WebViewClient() {
+                      override fun shouldOverrideUrlLoading(
+                        view: WebView?,
+                        request: WebResourceRequest?,
+                      ): Boolean {
+                        val targetUri = request?.url ?: return false
+                        val scheme = targetUri.scheme?.lowercase().orEmpty()
+                        if (scheme == "http" || scheme == "https") {
+                          return false
+                        }
+                        if (scheme == "intent") {
+                          val raw = targetUri.toString()
+                          val fallbackPrefix = "S.browser_fallback_url="
+                          val idx = raw.indexOf(fallbackPrefix)
+                          if (idx >= 0) {
+                            val encoded = raw.substring(idx + fallbackPrefix.length).substringBefore(";")
+                            val fallbackUrl = Uri.decode(encoded)
+                            if (fallbackUrl.startsWith("https://") || fallbackUrl.startsWith("http://")) {
+                              view?.loadUrl(fallbackUrl)
+                            }
+                          }
+                        }
+                        return true
+                      }
+
+                      override fun onPageStarted(view: WebView?, url: String?, favicon: Bitmap?) {
+                        view?.evaluateJavascript(INSTALL_EXTRACTOR_JS, null)
+                      }
+
+                      override fun onPageFinished(view: WebView?, url: String?) {
+                        if (!url.isNullOrBlank() && (url.startsWith("http://") || url.startsWith("https://"))) {
+                          currentUrl = url
+                          CookieManager.getInstance().flush()
+                        }
+                        view?.evaluateJavascript(INSTALL_EXTRACTOR_JS, null)
+                        view?.evaluateJavascript(FIT_VIEWPORT_JS, null)
+                        view?.postDelayed({ view.evaluateJavascript(FIT_VIEWPORT_JS, null) }, 800L)
+                      }
+
+                      override fun onReceivedError(
+                        view: WebView?,
+                        request: WebResourceRequest?,
+                        error: WebResourceError?,
+                      ) {
+                        if (request?.isForMainFrame == true) {
+                          webError = error?.description?.toString()?.ifBlank { null } ?: "Unable to load verification page"
+                        }
+                      }
+                    }
+                  loadUrl(safeInitialUrl)
+                }
+              },
+              modifier = Modifier.fillMaxSize(),
+            )
+
+            webError?.let { msg ->
+              Column(
+                modifier =
+                  Modifier
+                    .fillMaxSize()
+                    .background(colors.background)
+                    .padding(NexoSpacing.lg),
+                horizontalAlignment = Alignment.CenterHorizontally,
+                verticalArrangement = Arrangement.Center,
+              ) {
+                Icon(
+                  imageVector = Icons.Rounded.WifiOff,
+                  contentDescription = null,
+                  tint = colors.warningAmber,
+                  modifier = Modifier.size(36.dp),
+                )
+                Spacer(Modifier.height(NexoSpacing.sm))
+                Text(
+                  text = msg,
+                  style = MaterialTheme.typography.bodyMedium,
+                  color = colors.textPrimary,
+                  textAlign = TextAlign.Center,
+                )
+                Spacer(Modifier.height(NexoSpacing.md))
+                OutlinedButton(
+                  onClick = {
+                    webError = null
+                    webViewRef?.loadUrl(safeInitialUrl)
+                  },
+                ) {
+                  Icon(Icons.Rounded.Refresh, contentDescription = null, modifier = Modifier.size(16.dp))
+                  Spacer(Modifier.width(6.dp))
+                  Text(stringResource(R.string.action_retry))
+                }
+              }
+            }
+          }
+        }
+        Spacer(Modifier.height(NexoSpacing.sm))
+        Button(
+          onClick = {
+            val wv = webViewRef
+            if (wv == null) {
+              onVerified(currentUrl, "")
+            } else {
+              wv.evaluateJavascript("window.__nexoExtractPageData ? window.__nexoExtractPageData() : ''") { raw ->
+                val decoded =
+                  if (!raw.isNullOrBlank() && raw != "null") {
+                    runCatching { JSONTokener(raw).nextValue() as? String }.getOrNull().orEmpty()
+                  } else {
+                    ""
+                  }
+                onVerified(currentUrl, decoded)
+              }
+            }
+          },
+          modifier = Modifier.fillMaxWidth().testTag("captcha_verified_resume_btn"),
+        ) {
+          Text(
+            if (detectedVideos > 0) stringResource(R.string.captcha_import_btn, detectedVideos)
+            else stringResource(R.string.captcha_done_btn)
+          )
+        }
+      }
+    }
+  }
+}
+
+private fun normalizeHttpUrl(raw: String): String {
+  val trimmed = raw.trim()
+  return when {
+    trimmed.startsWith("https://") -> trimmed
+    trimmed.startsWith("http://") -> "https://" + trimmed.removePrefix("http://")
+    trimmed.isBlank() -> "https://www.tiktok.com/"
+    else -> "https://$trimmed"
+  }
+}
+
+private val INSTALL_EXTRACTOR_JS =
+  """
+  (function() {
+    if (window.__nexoHooked) return;
+    window.__nexoHooked = true;
+    window.__nexoCapturedItems = window.__nexoCapturedItems || {};
+    window.__nexoCapturedProfile = window.__nexoCapturedProfile || null;
+
+    function ingestJson(data, url) {
+      try {
+        if (!data || typeof data !== 'object') return;
+        if (data.userInfo && data.userInfo.user) {
+          window.__nexoCapturedProfile = data.userInfo;
+        }
+        var arr = data.itemList || data.items || (data.aweme_list) || null;
+        if (Array.isArray(arr)) {
+          for (var i = 0; i < arr.length; i++) {
+            var it = arr[i];
+            var id = it && (it.id || it.aweme_id);
+            if (id) window.__nexoCapturedItems[String(id)] = it;
+          }
+        }
+        if (data.itemInfo && data.itemInfo.itemStruct && data.itemInfo.itemStruct.id) {
+          var single = data.itemInfo.itemStruct;
+          window.__nexoCapturedItems[String(single.id)] = single;
+        }
+      } catch (e) {}
+    }
+
+    try {
+      var origFetch = window.fetch;
+      if (typeof origFetch === 'function') {
+        window.fetch = function() {
+          var urlArg = arguments[0];
+          var urlStr = typeof urlArg === 'string' ? urlArg : (urlArg && urlArg.url ? urlArg.url : '');
+          return origFetch.apply(this, arguments).then(function(resp) {
+            try {
+              if (urlStr && (urlStr.indexOf('/api/post/item_list') >= 0 || urlStr.indexOf('/api/user/detail') >= 0 || urlStr.indexOf('/api/item/detail') >= 0 || urlStr.indexOf('/api/recommend/item_list') >= 0)) {
+                resp.clone().json().then(function(j) { ingestJson(j, urlStr); }).catch(function(){});
+              }
+            } catch (e) {}
+            return resp;
+          });
+        };
+      }
+    } catch (e) {}
+
+    try {
+      var origOpen = XMLHttpRequest.prototype.open;
+      var origSend = XMLHttpRequest.prototype.send;
+      XMLHttpRequest.prototype.open = function(method, url) {
+        this.__nexoUrl = url || '';
+        return origOpen.apply(this, arguments);
+      };
+      XMLHttpRequest.prototype.send = function() {
+        this.addEventListener('load', function() {
+          try {
+            var u = this.__nexoUrl || '';
+            if (u.indexOf('/api/post/item_list') >= 0 || u.indexOf('/api/user/detail') >= 0 || u.indexOf('/api/item/detail') >= 0 || u.indexOf('/api/recommend/item_list') >= 0) {
+              var j = JSON.parse(this.responseText);
+              ingestJson(j, u);
+            }
+          } catch (e) {}
+        });
+        return origSend.apply(this, arguments);
+      };
+    } catch (e) {}
+
+    function seedFromScriptTags() {
+      try {
+        var uniEl = document.getElementById('__UNIVERSAL_DATA_FOR_REHYDRATION__');
+        if (uniEl && uniEl.textContent) {
+          var uni = JSON.parse(uniEl.textContent);
+          var scope = uni && uni.__DEFAULT_SCOPE__;
+          if (scope && scope['webapp.user-detail']) {
+            ingestJson(scope['webapp.user-detail'], '');
+          }
+          if (scope && scope['webapp.video-detail']) {
+            ingestJson(scope['webapp.video-detail'], '');
+          }
+          if (uni && uni.ItemModule) {
+            Object.keys(uni.ItemModule).forEach(function(k) {
+              var it = uni.ItemModule[k];
+              if (it && it.id) window.__nexoCapturedItems[String(it.id)] = it;
+            });
+          }
+        }
+      } catch (e) {}
+      try {
+        var sigiEl = document.getElementById('SIGI_STATE');
+        if (sigiEl && sigiEl.textContent) {
+          var sigi = JSON.parse(sigiEl.textContent);
+          if (sigi && sigi.ItemModule) {
+            Object.keys(sigi.ItemModule).forEach(function(k) {
+              var it = sigi.ItemModule[k];
+              if (it && it.id) window.__nexoCapturedItems[String(it.id)] = it;
+            });
+          }
+        }
+      } catch (e) {}
+    }
+
+    function collectDomVideos() {
+      var list = [];
+      var seen = {};
+      try {
+        var links = document.querySelectorAll('a[href*="/video/"], a[href*="/photo/"]');
+        for (var i = 0; i < links.length; i++) {
+          var a = links[i];
+          var href = a.href || a.getAttribute('href') || '';
+          var m = href.match(/\/@([^\/?#]+)\/(video|photo)\/(\d+)/) || href.match(/\/(video|photo)\/(\d+)/);
+          if (!m) continue;
+          var isThree = m.length === 4;
+          var handle = isThree ? m[1] : '';
+          var kind = isThree ? m[2] : m[1];
+          var id = isThree ? m[3] : m[2];
+          if (!id || seen[id]) continue;
+          seen[id] = true;
+
+          var img = a.querySelector('img') || (a.parentElement && a.parentElement.querySelector('img'));
+          var thumb = img ? (img.currentSrc || img.src || '') : '';
+          var altTitle = img ? (img.getAttribute('alt') || '') : '';
+          var viewsEl = a.querySelector('[data-e2e="video-views"]') || (a.parentElement && a.parentElement.querySelector('[data-e2e="video-views"]'));
+          var viewsText = viewsEl ? (viewsEl.textContent || '').trim() : '';
+          if (!viewsText) {
+            var strongs = a.querySelectorAll('strong');
+            if (strongs && strongs.length > 0) {
+              viewsText = (strongs[strongs.length - 1].textContent || '').trim();
+            }
+          }
+          list.push({
+            id: id,
+            handle: handle,
+            isPhoto: kind === 'photo',
+            url: href,
+            thumb: thumb,
+            title: altTitle || a.getAttribute('title') || '',
+            viewsText: viewsText
+          });
+        }
+      } catch (e) {}
+      return list;
+    }
+
+    function extractProfile() {
+      seedFromScriptTags();
+      if (window.__nexoCapturedProfile && window.__nexoCapturedProfile.user) {
+        var u = window.__nexoCapturedProfile.user;
+        var st = window.__nexoCapturedProfile.stats || {};
+        return {
+          uniqueId: u.uniqueId || '',
+          nickname: u.nickname || '',
+          avatarUrl: u.avatarLarger || u.avatarMedium || '',
+          followerCount: Number(st.followerCount || 0),
+          verified: Boolean(u.verified)
+        };
+      }
+      try {
+        var sub = document.querySelector('[data-e2e="user-subtitle"]');
+        var title = document.querySelector('[data-e2e="user-title"]');
+        var fol = document.querySelector('[data-e2e="followers-count"]');
+        var av = document.querySelector('[data-e2e="user-avatar"] img');
+        var pathMatch = (window.location.pathname || '').match(/\/@([^\/?#]+)/);
+        var uid = (title && title.textContent ? title.textContent.trim() : '') || (pathMatch ? pathMatch[1] : '');
+        if (uid || sub || av) {
+          return {
+            uniqueId: uid,
+            nickname: sub && sub.textContent ? sub.textContent.trim() : uid,
+            avatarUrl: av ? (av.currentSrc || av.src || '') : '',
+            followerText: fol && fol.textContent ? fol.textContent.trim() : '0',
+            verified: false
+          };
+        }
+      } catch (e) {}
+      return null;
+    }
+
+    window.__nexoCountDetected = function() {
+      seedFromScriptTags();
+      var set = {};
+      Object.keys(window.__nexoCapturedItems || {}).forEach(function(k) { set[k] = true; });
+      var dom = collectDomVideos();
+      for (var i = 0; i < dom.length; i++) set[dom[i].id] = true;
+      return Object.keys(set).length;
+    };
+
+    window.__nexoExtractPageData = function() {
+      var profile = extractProfile();
+      var domItems = collectDomVideos();
+      var items = Object.keys(window.__nexoCapturedItems || {}).map(function(k) {
+        return window.__nexoCapturedItems[k];
+      });
+      return JSON.stringify({
+        profile: profile,
+        items: items,
+        domItems: domItems
+      });
+    };
+  })();
+  """.trimIndent()
+
+private val FIT_VIEWPORT_JS =
+  """
+  (function() {
+    try {
+      if (!window.__nexoBaseWidth && window.innerWidth > 0 && window.innerWidth < 700) {
+        window.__nexoBaseWidth = window.innerWidth;
+      }
+      var baseW = window.__nexoBaseWidth || 360;
+      var hasCaptcha = !!document.querySelector('#tiktok-verify-ele, .captcha_verify_container, [class*="captcha_verify"]');
+      var meta = document.querySelector('meta[name="viewport"]');
+      if (!meta) {
+        meta = document.createElement('meta');
+        meta.name = 'viewport';
+        (document.head || document.documentElement).appendChild(meta);
+      }
+      if (hasCaptcha) {
+        meta.setAttribute('content', 'width=device-width, initial-scale=1.0, maximum-scale=3.0, user-scalable=yes');
+      } else {
+        var docW = Math.max(960, Math.min(1200, document.documentElement ? (document.documentElement.scrollWidth || 980) : 980));
+        var scale = Math.max(0.28, Math.min(1.0, baseW / docW)).toFixed(3);
+        meta.setAttribute('content', 'width=' + docW + ', initial-scale=' + scale + ', minimum-scale=0.25, maximum-scale=3.0, user-scalable=yes');
+        window.scrollTo(0, window.scrollY || 0);
+      }
+    } catch (e) {}
+  })();
+  """.trimIndent()

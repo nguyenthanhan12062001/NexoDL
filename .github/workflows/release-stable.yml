@@ -1,0 +1,130 @@
+name: Release Stable
+
+on:
+  push:
+    tags:
+      - "v*"
+      - "!v*-beta*"
+  workflow_dispatch:
+    inputs:
+      create_github_release:
+        description: "Publish GitHub Release for current stable version in version.json"
+        required: false
+        default: false
+        type: boolean
+
+permissions:
+  contents: write
+
+env:
+  FORCE_JAVASCRIPT_ACTIONS_TO_NODE24: "true"
+
+concurrency:
+  group: release-stable-lock
+  cancel-in-progress: false
+
+jobs:
+  validate-stable-gate:
+    name: Validate Stable Release Gate
+    runs-on: ubuntu-latest
+    outputs:
+      version_name: ${{ steps.check.outputs.version_name }}
+      version_code: ${{ steps.check.outputs.version_code }}
+      release_tag: ${{ steps.check.outputs.release_tag }}
+    steps:
+      - name: Checkout full Git history
+        uses: actions/checkout@v4
+        with:
+          fetch-depth: 0
+
+      - name: Setup Python
+        uses: actions/setup-python@v5
+        with:
+          python-version: "3.11"
+
+      - name: Validate version.json & Git history (Stable)
+        run: python3 scripts/ci/validate_version.py --require-git-history --channel stable
+
+      - name: Validate workflows
+        run: python3 scripts/ci/validate_workflows.py
+
+      - name: Verify Stable tag isolation & extract release metadata
+        id: check
+        shell: python3
+        run: |
+          import json, os, sys
+          data = json.load(open("version.json", encoding="utf-8"))
+          st = data["stable"]
+          ref_name = os.environ.get("GITHUB_REF_NAME", "")
+          if os.environ.get("GITHUB_REF_TYPE") == "tag":
+              if "beta" in ref_name.lower():
+                  sys.exit("ERROR: Beta tag cannot trigger Release Stable workflow.")
+              if ref_name != st["tag"]:
+                  sys.exit(f"ERROR: Pushed tag '{ref_name}' does not match version.json stable.tag '{st['tag']}'.")
+          with open(os.environ["GITHUB_OUTPUT"], "a", encoding="utf-8") as fh:
+              fh.write(f"version_name={st['versionName']}\n")
+              fh.write(f"version_code={st['versionCode']}\n")
+              fh.write(f"release_tag={st['tag']}\n")
+
+  build-stable:
+    name: Build Stable Release Artifacts
+    needs: validate-stable-gate
+    uses: ./.github/workflows/reusable-android-build.yml
+    with:
+      channel: stable
+      caller_workflow: release-stable.yml
+      build_aab: true
+    secrets:
+      RELEASE_KEYSTORE_BASE64: ${{ secrets.RELEASE_KEYSTORE_BASE64 }}
+      RELEASE_STORE_PASSWORD: ${{ secrets.RELEASE_STORE_PASSWORD }}
+      RELEASE_KEY_PASSWORD: ${{ secrets.RELEASE_KEY_PASSWORD }}
+      RELEASE_KEY_ALIAS: ${{ secrets.RELEASE_KEY_ALIAS }}
+
+  publish-stable:
+    name: Publish Official Stable Release
+    needs: [validate-stable-gate, build-stable]
+    if: github.ref_type == 'tag' || inputs.create_github_release == true
+    runs-on: ubuntu-latest
+    steps:
+      - name: Checkout full Git history
+        uses: actions/checkout@v4
+        with:
+          fetch-depth: 0
+
+      - name: Setup Python
+        uses: actions/setup-python@v5
+        with:
+          python-version: "3.11"
+
+      - name: Download built artifacts & provenance
+        uses: actions/download-artifact@v4
+        with:
+          name: ${{ needs.build-stable.outputs.artifact_name }}
+          path: dist
+
+      - name: Generate separated Stable changelog
+        run: python3 scripts/ci/generate_changelog.py
+
+      - name: Verify no duplicate GitHub Release exists for tag
+        env:
+          GH_TOKEN: ${{ github.token }}
+          TARGET_TAG: ${{ needs.validate-stable-gate.outputs.release_tag }}
+        run: |
+          if gh release view "$TARGET_TAG" >/dev/null 2>&1; then
+            echo "ERROR: GitHub Release $TARGET_TAG already exists. Aborting duplicate release."
+            exit 1
+          fi
+
+      - name: Publish Stable GitHub Release (Latest)
+        uses: softprops/action-gh-release@v2
+        with:
+          tag_name: ${{ needs.validate-stable-gate.outputs.release_tag }}
+          name: "NexoDL ${{ needs.validate-stable-gate.outputs.version_name }} (Stable)"
+          body_path: CHANGELOG.md
+          prerelease: false
+          make_latest: "true"
+          fail_on_unmatched_files: true
+          files: |
+            dist/**/*.apk
+            dist/**/*.aab
+            dist/build-provenance.json

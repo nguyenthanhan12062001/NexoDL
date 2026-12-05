@@ -1,0 +1,57 @@
+name: Workflow Lifecycle Audit
+
+on:
+  pull_request:
+    paths:
+      - ".github/**"
+      - "scripts/ci/**"
+      - "version.json"
+  push:
+    branches: [ main, master ]
+    paths:
+      - ".github/**"
+      - "scripts/ci/**"
+  workflow_dispatch:
+    inputs:
+      diff_base:
+        description: "Git ref to compare workflow changes against"
+        required: false
+        default: "HEAD~1"
+        type: string
+
+permissions:
+  contents: read
+
+env:
+  FORCE_JAVASCRIPT_ACTIONS_TO_NODE24: "true"
+
+concurrency:
+  group: workflow-audit-${{ github.ref }}
+  cancel-in-progress: true
+
+jobs:
+  audit-workflows:
+    name: Audit CI/CD Workflow Changes
+    runs-on: ubuntu-latest
+    steps:
+      - name: Checkout full Git history
+        uses: actions/checkout@v4
+        with:
+          fetch-depth: 0
+
+      - name: Setup Python
+        uses: actions/setup-python@v5
+        with:
+          python-version: "3.11"
+
+      - name: Validate workflow syntax, Node 24, permissions, and diff impact
+        run: |
+          BASE_REF="${{ github.event.pull_request.base.sha || inputs.diff_base || 'HEAD~1' }}"
+          if git rev-parse --verify "$BASE_REF" >/dev/null 2>&1; then
+            python3 scripts/ci/validate_workflows.py --diff-base "$BASE_REF"
+          else
+            python3 scripts/ci/validate_workflows.py
+          fi
+
+      - name: Inspect workflow lifecycle status
+        run: python3 scripts/ci/workflow_lifecycle.py status

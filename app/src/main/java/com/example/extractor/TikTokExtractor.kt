@@ -1,0 +1,801 @@
+package com.example.extractor
+
+import java.io.IOException
+import java.net.SocketTimeoutException
+import java.net.UnknownHostException
+import kotlin.coroutines.cancellation.CancellationException
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.delay
+import kotlinx.coroutines.flow.Flow
+import kotlinx.coroutines.flow.flow
+import kotlinx.coroutines.flow.flowOn
+import kotlinx.coroutines.sync.Mutex
+import kotlinx.coroutines.sync.withLock
+import okhttp3.FormBody
+import okhttp3.HttpUrl.Companion.toHttpUrl
+import okhttp3.OkHttpClient
+import okhttp3.Request
+import org.json.JSONArray
+import org.json.JSONObject
+
+class TikTokExtractor(
+  private val client: OkHttpClient,
+  private val cookieVault: CookieVault,
+) : PlatformExtractor {
+
+  override val platform: PlatformType = PlatformType.TIKTOK
+  private val apiMutex = Mutex()
+  private var lastApiCallAtMs: Long = 0L
+
+  @Volatile
+  private var tikwmBlockedUntilMs: Long = 0L
+
+  override fun canHandle(rawInput: String): Boolean {
+    val trimmed = rawInput.trim()
+    if (trimmed.isBlank()) return false
+    val lower = trimmed.lowercase()
+    return lower.contains("tiktok.com") ||
+      (trimmed.startsWith("@") && !trimmed.contains(" ")) ||
+      (!trimmed.contains("://") && !trimmed.contains("/") && trimmed.length in 2..40 && !trimmed.contains(" "))
+  }
+
+  override fun resolveProfile(
+    rawInput: String,
+    mode: ScanMode,
+    startCursor: String,
+    scanDelayMs: Long,
+  ): Flow<ScanEvent> = flow {
+    val trimmed = rawInput.trim()
+    if (trimmed.isBlank()) {
+      emit(ScanEvent.Failed(ErrorKind.PERMANENT, "Empty TikTok input", startCursor))
+      return@flow
+    }
+
+    val resolvedUrl =
+      if (trimmed.contains("vt.tiktok.com") || trimmed.contains("vm.tiktok.com") || trimmed.contains("/t/")) {
+        emit(ScanEvent.Log(LogLevel.INFO, "Resolving short link: $trimmed"))
+        try {
+          resolveRedirect(trimmed)
+        } catch (e: CancellationException) {
+          throw e
+        } catch (e: ExtractorException) {
+          emit(ScanEvent.Failed(e.kind, e.message, startCursor))
+          return@flow
+        }
+      } else {
+        trimmed
+      }
+
+    // Single video URL branch
+    if (isSingleVideoUrl(resolvedUrl)) {
+      emit(ScanEvent.Log(LogLevel.INFO, "Detected single TikTok post link, fetching metadata…"))
+      try {
+        val post = refreshDownloadUrls(resolvedUrl, preferHd = true)
+        emit(
+          ScanEvent.ProfileLoaded(
+            ProfileSummary(
+              platform = PlatformType.TIKTOK,
+              handle = post.channelHandle,
+              displayName = post.channelHandle,
+              avatarUrl = post.thumbnailUrl,
+              followerCount = 0L,
+            )
+          )
+        )
+        emit(ScanEvent.PageLoaded(pageIndex = 1, posts = listOf(post), hasMore = false, nextCursor = "0"))
+        emit(ScanEvent.Log(LogLevel.SUCCESS, "Loaded single post ${post.externalId}"))
+        emit(ScanEvent.Completed(1))
+      } catch (e: CancellationException) {
+        throw e
+      } catch (e: ExtractorException) {
+        if (e is ExtractorException.VerificationRequired) {
+          emit(ScanEvent.VerificationNeeded(e.url, startCursor))
+        } else {
+          emit(ScanEvent.Failed(e.kind, e.message, startCursor))
+        }
+      }
+      return@flow
+    }
+
+    val handle = extractHandle(resolvedUrl)
+    if (handle.isBlank()) {
+      emit(ScanEvent.Failed(ErrorKind.PERMANENT, "Could not parse @username from '$trimmed'", startCursor))
+      return@flow
+    }
+
+    if (startCursor == "0") {
+      emit(ScanEvent.Log(LogLevel.INFO, "Scanning TikTok profile @$handle…"))
+      try {
+        val profile = fetchProfileInfo(handle)
+        emit(ScanEvent.ProfileLoaded(profile))
+        emit(ScanEvent.Log(LogLevel.SUCCESS, "Profile loaded: ${profile.displayName} (@${profile.handle})"))
+        delay(600L)
+      } catch (e: CancellationException) {
+        throw e
+      } catch (e: ExtractorException) {
+        if (e is ExtractorException.VerificationRequired) {
+          emit(ScanEvent.VerificationNeeded(e.url, startCursor))
+          return@flow
+        }
+        emit(ScanEvent.Log(LogLevel.WARNING, "Profile header fallback (@$handle): ${e.message}"))
+        emit(
+          ScanEvent.ProfileLoaded(
+            ProfileSummary(
+              platform = PlatformType.TIKTOK,
+              handle = handle,
+              displayName = "@$handle",
+              avatarUrl = "",
+              followerCount = 0L,
+            )
+          )
+        )
+      }
+    } else {
+      emit(ScanEvent.Log(LogLevel.INFO, "Resuming scan for @$handle at cursor=$startCursor…"))
+    }
+
+    var cursor = startCursor.ifBlank { "0" }
+    var pageIndex = 1
+    var totalScanned = 0
+    var hasMore = true
+
+    while (hasMore) {
+      emit(ScanEvent.Log(LogLevel.INFO, "Fetching page $pageIndex (cursor=$cursor)…"))
+      try {
+        val page = fetchUserPostsPage(handle, cursor)
+        totalScanned += page.posts.size
+        emit(
+          ScanEvent.PageLoaded(
+            pageIndex = pageIndex,
+            posts = page.posts,
+            hasMore = page.hasMore && mode == ScanMode.ALL,
+            nextCursor = page.nextCursor,
+          )
+        )
+        emit(ScanEvent.Log(LogLevel.SUCCESS, "Page $pageIndex: +${page.posts.size} videos (total $totalScanned)"))
+
+        if (mode == ScanMode.LATEST_30 || !page.hasMore || page.posts.isEmpty()) {
+          hasMore = false
+        } else {
+          cursor = page.nextCursor
+          pageIndex++
+          val safeDelay = scanDelayMs.coerceIn(500L, 5000L)
+          emit(ScanEvent.CoolingDown(pageIndex, totalScanned, safeDelay))
+          emit(ScanEvent.Log(LogLevel.INFO, "Cooling down ${safeDelay}ms before page $pageIndex…"))
+          delay(safeDelay)
+        }
+      } catch (e: CancellationException) {
+        throw e
+      } catch (e: ExtractorException.VerificationRequired) {
+        emit(ScanEvent.Log(LogLevel.WARNING, "Browser verification/extraction required for @$handle"))
+        emit(ScanEvent.VerificationNeeded(e.url, cursor))
+        return@flow
+      } catch (e: ExtractorException) {
+        emit(ScanEvent.Log(LogLevel.ERROR, "Scan failed at page $pageIndex: ${e.message}"))
+        emit(ScanEvent.Failed(e.kind, e.message, cursor))
+        return@flow
+      }
+    }
+
+    emit(ScanEvent.Completed(totalScanned))
+  }.flowOn(Dispatchers.IO)
+
+  override suspend fun refreshDownloadUrls(sourcePageUrl: String, preferHd: Boolean): MediaPost {
+    if (System.currentTimeMillis() >= tikwmBlockedUntilMs) {
+      val apiUrl =
+        "https://www.tikwm.com/api/".toHttpUrl().newBuilder()
+          .addQueryParameter("url", sourcePageUrl)
+          .addQueryParameter("hd", if (preferHd) "1" else "0")
+          .build()
+
+      try {
+        val json = executeJsonGet(apiUrl.toString())
+        val data = json.optJSONObject("data")
+          ?: throw ExtractorException.Permanent("Media data missing or private")
+        return parsePostObject(data, fallbackHandle = data.optJSONObject("author")?.optString("unique_id").orEmpty())
+      } catch (e: ExtractorException) {
+        if (e is ExtractorException.Permanent || e is ExtractorException.NoInternet) throw e
+      }
+    }
+    return fetchSinglePostDirectFromTikTok(sourcePageUrl)
+  }
+
+  private fun isSingleVideoUrl(input: String): Boolean {
+    val lower = input.lowercase()
+    return lower.contains("/video/") || lower.contains("/photo/")
+  }
+
+  internal fun extractHandle(input: String): String {
+    val cleaned = input.trim().substringBefore("?").trimEnd('/')
+    val atIndex = cleaned.indexOf('@')
+    if (atIndex >= 0) {
+      return cleaned.substring(atIndex + 1).substringBefore('/').trim()
+    }
+    if (!cleaned.contains("://") && !cleaned.contains("/")) {
+      return cleaned.removePrefix("@").trim()
+    }
+    return cleaned.substringAfterLast('/').removePrefix("@").trim()
+  }
+
+  private suspend fun resolveRedirect(url: String): String {
+    val normalized = if (url.startsWith("http")) url else "https://$url"
+    val request = Request.Builder()
+      .url(normalized)
+      .header("User-Agent", USER_AGENT)
+      .build()
+    return try {
+      client.newCall(request).execute().use { response ->
+        response.request.url.toString()
+      }
+    } catch (e: UnknownHostException) {
+      throw ExtractorException.NoInternet("No internet connection while resolving short URL")
+    } catch (e: SocketTimeoutException) {
+      throw ExtractorException.Retryable("Timeout resolving short link")
+    } catch (e: IOException) {
+      throw ExtractorException.Retryable("Network error resolving short link: ${e.message}")
+    }
+  }
+
+  private suspend fun fetchProfileInfo(handle: String): ProfileSummary {
+    if (System.currentTimeMillis() >= tikwmBlockedUntilMs) {
+      val url =
+        "https://www.tikwm.com/api/user/info".toHttpUrl().newBuilder()
+          .addQueryParameter("unique_id", handle)
+          .build()
+      try {
+        val json = executeJsonGet(url.toString())
+        val data = json.optJSONObject("data")
+          ?: throw ExtractorException.Permanent("TikTok profile @$handle not found")
+        val user = data.optJSONObject("user") ?: JSONObject()
+        val stats = data.optJSONObject("stats") ?: JSONObject()
+
+        return ProfileSummary(
+          platform = PlatformType.TIKTOK,
+          handle = user.optString("uniqueId", handle).ifBlank { handle },
+          displayName = user.optString("nickname", "@$handle").ifBlank { "@$handle" },
+          avatarUrl = user.optString("avatarLarger", user.optString("avatarMedium", "")),
+          followerCount = stats.optLong("followerCount", 0L),
+          verified = user.optBoolean("verified", false),
+        )
+      } catch (e: ExtractorException) {
+        if (e is ExtractorException.Permanent || e is ExtractorException.NoInternet) throw e
+      }
+    }
+    return fetchProfileDirectFromTikTok(handle)
+  }
+
+  private data class PostsPage(
+    val posts: List<MediaPost>,
+    val hasMore: Boolean,
+    val nextCursor: String,
+  )
+
+  private suspend fun fetchUserPostsPage(handle: String, cursor: String): PostsPage {
+    if (System.currentTimeMillis() >= tikwmBlockedUntilMs) {
+      val url =
+        "https://www.tikwm.com/api/user/posts".toHttpUrl().newBuilder()
+          .addQueryParameter("unique_id", handle)
+          .addQueryParameter("count", "30")
+          .addQueryParameter("cursor", cursor)
+          .build()
+      try {
+        val json =
+          try {
+            executeJsonGet(url.toString())
+          } catch (e: ExtractorException.Retryable) {
+            if (System.currentTimeMillis() < tikwmBlockedUntilMs) throw e
+            executeJsonPost(
+              "https://www.tikwm.com/api/user/posts",
+              FormBody.Builder()
+                .add("unique_id", handle)
+                .add("count", "30")
+                .add("cursor", cursor)
+                .build(),
+            )
+          }
+        val data = json.optJSONObject("data")
+          ?: throw ExtractorException.Permanent("Profile @$handle is private or unavailable")
+
+        val videos = data.optJSONArray("videos")
+        val list = mutableListOf<MediaPost>()
+        if (videos != null) {
+          for (i in 0 until videos.length()) {
+            val obj = videos.optJSONObject(i) ?: continue
+            list.add(parsePostObject(obj, fallbackHandle = handle))
+          }
+        }
+        val hasMore = data.optBoolean("hasMore", false)
+        val nextCursor = data.optString("cursor", "0")
+        return PostsPage(posts = list, hasMore = hasMore, nextCursor = nextCursor)
+      } catch (e: ExtractorException) {
+        if (e is ExtractorException.Permanent || e is ExtractorException.NoInternet) throw e
+        // Fall through to direct TikTok extraction / WebView session when tikwm.com is blocked (e.g. HTTP 403)
+      }
+    }
+
+    return fetchUserPostsDirectFromTikTok(handle)
+  }
+
+  internal suspend fun fetchProfileDirectFromTikTok(handle: String): ProfileSummary {
+    val html = fetchTikTokHtml("https://www.tiktok.com/@$handle")
+    val rehydration = extractScriptJson(html, "__UNIVERSAL_DATA_FOR_REHYDRATION__")
+      ?: throw ExtractorException.VerificationRequired(
+        "https://www.tiktok.com/@$handle",
+        "TikTok profile requires WebView verification",
+      )
+    val scope = rehydration.optJSONObject("__DEFAULT_SCOPE__") ?: JSONObject()
+    val detail = scope.optJSONObject("webapp.user-detail") ?: JSONObject()
+    val userInfo = detail.optJSONObject("userInfo") ?: JSONObject()
+    val user = userInfo.optJSONObject("user") ?: JSONObject()
+    val stats = userInfo.optJSONObject("stats") ?: JSONObject()
+    val uniqueId = user.optString("uniqueId", handle).ifBlank { handle }
+    return ProfileSummary(
+      platform = PlatformType.TIKTOK,
+      handle = uniqueId,
+      displayName = user.optString("nickname", "@$uniqueId").ifBlank { "@$uniqueId" },
+      avatarUrl = user.optString("avatarLarger", user.optString("avatarMedium", "")),
+      followerCount = stats.optLong("followerCount", 0L),
+      verified = user.optBoolean("verified", false),
+    )
+  }
+
+  private suspend fun fetchUserPostsDirectFromTikTok(handle: String): PostsPage {
+    val targetUrl = "https://www.tiktok.com/@$handle"
+    val html = fetchTikTokHtml(targetUrl)
+    val posts = mutableListOf<MediaPost>()
+
+    val rehydration = extractScriptJson(html, "__UNIVERSAL_DATA_FOR_REHYDRATION__")
+    if (rehydration != null) {
+      val itemModule = rehydration.optJSONObject("ItemModule")
+      if (itemModule != null) {
+        val keys = itemModule.keys()
+        while (keys.hasNext()) {
+          val key = keys.next()
+          val itemObj = itemModule.optJSONObject(key) ?: continue
+          parseUniversalItemStruct(itemObj, handle)?.let { posts.add(it) }
+        }
+      }
+      val scope = rehydration.optJSONObject("__DEFAULT_SCOPE__")
+      val userDetail = scope?.optJSONObject("webapp.user-detail")
+      val itemList = userDetail?.optJSONArray("itemList")
+      if (itemList != null) {
+        for (i in 0 until itemList.length()) {
+          val itemObj = itemList.optJSONObject(i) ?: continue
+          parseUniversalItemStruct(itemObj, handle)?.let { posts.add(it) }
+        }
+      }
+    }
+
+    if (posts.isEmpty()) {
+      val sigi = extractScriptJson(html, "SIGI_STATE")
+      val itemModule = sigi?.optJSONObject("ItemModule")
+      if (itemModule != null) {
+        val keys = itemModule.keys()
+        while (keys.hasNext()) {
+          val key = keys.next()
+          val itemObj = itemModule.optJSONObject(key) ?: continue
+          parseUniversalItemStruct(itemObj, handle)?.let { posts.add(it) }
+        }
+      }
+    }
+
+    val distinct = posts.distinctBy { it.externalId }
+    if (distinct.isEmpty()) {
+      // TikTok channel feed is loaded client-side via JS/XHR; open WebView to render & extract the list.
+      throw ExtractorException.VerificationRequired(
+        targetUrl,
+        "Load channel video list in TikTok WebView",
+      )
+    }
+
+    return PostsPage(posts = distinct, hasMore = false, nextCursor = "0")
+  }
+
+  internal suspend fun fetchSinglePostDirectFromTikTok(pageUrl: String): MediaPost {
+    val normalized = if (pageUrl.startsWith("http")) pageUrl else "https://$pageUrl"
+    val html = fetchTikTokHtml(normalized)
+    val rehydration = extractScriptJson(html, "__UNIVERSAL_DATA_FOR_REHYDRATION__")
+    if (rehydration != null) {
+      parseUniversalVideoData(rehydration, normalized)?.let { return it }
+    }
+    val sigi = extractScriptJson(html, "SIGI_STATE")
+    val itemModule = sigi?.optJSONObject("ItemModule")
+    if (itemModule != null) {
+      val keys = itemModule.keys()
+      while (keys.hasNext()) {
+        val key = keys.next()
+        val itemObj = itemModule.optJSONObject(key) ?: continue
+        parseUniversalItemStruct(itemObj, extractHandle(normalized))?.let { return it }
+      }
+    }
+    throw ExtractorException.VerificationRequired(normalized, "TikTok video stream requires verification")
+  }
+
+  internal fun parseUniversalVideoData(rehydration: JSONObject, sourcePageUrl: String): MediaPost? {
+    val scope = rehydration.optJSONObject("__DEFAULT_SCOPE__") ?: return null
+    val videoDetail = scope.optJSONObject("webapp.video-detail") ?: return null
+    val itemInfo = videoDetail.optJSONObject("itemInfo") ?: return null
+    val item = itemInfo.optJSONObject("itemStruct") ?: return null
+    return parseUniversalItemStruct(item, extractHandle(sourcePageUrl))
+  }
+
+  internal fun parseUniversalItemStruct(item: JSONObject, fallbackHandle: String): MediaPost? {
+    val id = item.optString("id", "").ifBlank { item.optString("aweme_id", "") }
+    if (id.isBlank()) return null
+
+    val authorObj = item.optJSONObject("author") ?: JSONObject()
+    val authorStr = item.optString("author", "").takeIf { !it.startsWith("{") }.orEmpty()
+    val handle =
+      authorObj.optString("uniqueId", "")
+        .ifBlank { authorObj.optString("unique_id", "") }
+        .ifBlank { authorStr }
+        .ifBlank { fallbackHandle }
+        .ifBlank { "tiktok" }
+
+    val video = item.optJSONObject("video") ?: JSONObject()
+    val music = item.optJSONObject("music") ?: JSONObject()
+    val stats = item.optJSONObject("stats") ?: item.optJSONObject("statistics") ?: JSONObject()
+
+    // Check bitrateInfo for highest quality PlayAddr URL when direct playAddr is absent
+    var bitrateUrl = ""
+    val bitrateInfo = video.optJSONArray("bitrateInfo")
+    if (bitrateInfo != null && bitrateInfo.length() > 0) {
+      for (i in 0 until bitrateInfo.length()) {
+        val br = bitrateInfo.optJSONObject(i) ?: continue
+        val playAddrObj = br.optJSONObject("PlayAddr") ?: br.optJSONObject("play_addr")
+        val urlList = playAddrObj?.optJSONArray("UrlList") ?: playAddrObj?.optJSONArray("url_list")
+        if (urlList != null && urlList.length() > 0) {
+          val candidate = urlList.optString(0)
+          if (candidate.startsWith("http")) {
+            bitrateUrl = candidate
+            break
+          }
+        }
+      }
+    }
+
+    val directPlay = video.optString("playAddr", "")
+    val directDownload = video.optString("downloadAddr", "")
+    val hdUrl = bitrateUrl.ifBlank { directPlay }.ifBlank { directDownload }
+    val sdUrl = directPlay.ifBlank { directDownload }.ifBlank { hdUrl }
+    val cover =
+      video.optString("cover", "")
+        .ifBlank { video.optString("originCover", "") }
+        .ifBlank { video.optString("dynamicCover", "") }
+
+    val imagePost = item.optJSONObject("imagePost")
+    val slideUrls = mutableListOf<String>()
+    val imagesArr = imagePost?.optJSONArray("images")
+    if (imagesArr != null) {
+      for (i in 0 until imagesArr.length()) {
+        val imgObj = imagesArr.optJSONObject(i) ?: continue
+        val imgUrl =
+          imgObj.optJSONObject("imageURL")?.optJSONArray("urlList")?.optString(0).orEmpty()
+        if (imgUrl.startsWith("http")) slideUrls.add(imgUrl)
+      }
+    }
+
+    val mediaType = if (slideUrls.isNotEmpty()) MediaType.PHOTO_SLIDE else MediaType.VIDEO
+    val viewCount =
+      stats.optLong("playCount", 0L).takeIf { it > 0 }
+        ?: stats.optLong("play_count", 0L)
+
+    return MediaPost(
+      platform = PlatformType.TIKTOK,
+      externalId = id,
+      channelHandle = handle,
+      title = item.optString("desc", "").ifBlank { "TikTok $id" },
+      thumbnailUrl = cover.ifBlank { slideUrls.firstOrNull().orEmpty() },
+      sourcePageUrl = "https://www.tiktok.com/@$handle/video/$id",
+      downloadUrlHd = hdUrl,
+      downloadUrlSd = sdUrl,
+      audioUrl = music.optString("playUrl", ""),
+      slideImageUrls = slideUrls,
+      mediaType = mediaType,
+      durationSec = video.optInt("duration", 0),
+      viewCount = viewCount,
+      createdAtEpochSec = item.optLong("createTime", 0L),
+    )
+  }
+
+  internal fun parseWebViewPayload(
+    rawJson: String,
+    fallbackInput: String,
+  ): Pair<ProfileSummary?, List<MediaPost>>? {
+    if (rawJson.isBlank()) return null
+    val root = runCatching { JSONObject(rawJson) }.getOrNull() ?: return null
+    val fallbackHandle = extractHandle(fallbackInput).ifBlank { "tiktok" }
+
+    val profileObj = root.optJSONObject("profile")
+    val profile =
+      if (profileObj != null) {
+        val uniqueId = profileObj.optString("uniqueId", fallbackHandle).ifBlank { fallbackHandle }
+        val followers =
+          profileObj.optLong("followerCount", 0L).takeIf { it > 0L }
+            ?: parseCompactCount(profileObj.optString("followerText", ""))
+        ProfileSummary(
+          platform = PlatformType.TIKTOK,
+          handle = uniqueId,
+          displayName = profileObj.optString("nickname", "@$uniqueId").ifBlank { "@$uniqueId" },
+          avatarUrl = profileObj.optString("avatarUrl", ""),
+          followerCount = followers,
+          verified = profileObj.optBoolean("verified", false),
+        )
+      } else {
+        null
+      }
+
+    val postsById = linkedMapOf<String, MediaPost>()
+    val itemsArr = root.optJSONArray("items")
+    if (itemsArr != null) {
+      for (i in 0 until itemsArr.length()) {
+        val obj = itemsArr.optJSONObject(i) ?: continue
+        val parsed = parseUniversalItemStruct(obj, profile?.handle ?: fallbackHandle) ?: continue
+        postsById[parsed.externalId] = parsed
+      }
+    }
+
+    val domArr = root.optJSONArray("domItems")
+    if (domArr != null) {
+      for (i in 0 until domArr.length()) {
+        val obj = domArr.optJSONObject(i) ?: continue
+        val id = obj.optString("id", "").trim()
+        if (id.isBlank() || postsById.containsKey(id)) continue
+        val handle = obj.optString("handle", profile?.handle ?: fallbackHandle).ifBlank { fallbackHandle }
+        val isPhoto = obj.optBoolean("isPhoto", false)
+        val thumb = obj.optString("thumb", "")
+        val title = obj.optString("title", "").ifBlank { "TikTok $id" }
+        val views = parseCompactCount(obj.optString("viewsText", ""))
+        val pageUrl =
+          obj.optString("url", "").takeIf { it.startsWith("http") }
+            ?: "https://www.tiktok.com/@$handle/${if (isPhoto) "photo" else "video"}/$id"
+
+        postsById[id] =
+          MediaPost(
+            platform = PlatformType.TIKTOK,
+            externalId = id,
+            channelHandle = handle,
+            title = title,
+            thumbnailUrl = thumb,
+            sourcePageUrl = pageUrl,
+            downloadUrlHd = "",
+            downloadUrlSd = "",
+            audioUrl = "",
+            mediaType = if (isPhoto) MediaType.PHOTO_SLIDE else MediaType.VIDEO,
+            durationSec = 0,
+            viewCount = views,
+            createdAtEpochSec = 0L,
+          )
+      }
+    }
+
+    return profile to postsById.values.toList()
+  }
+
+  internal fun parseCompactCount(raw: String): Long {
+    val clean = raw.trim().uppercase().replace(",", "")
+    if (clean.isBlank()) return 0L
+    val match = Regex("([0-9]+(?:\\.[0-9]+)?)\\s*([KMB])?").find(clean) ?: return 0L
+    val num = match.groupValues[1].toDoubleOrNull() ?: return 0L
+    val multiplier =
+      when (match.groupValues[2]) {
+        "K" -> 1_000.0
+        "M" -> 1_000_000.0
+        "B" -> 1_000_000_000.0
+        else -> 1.0
+      }
+    return (num * multiplier).toLong()
+  }
+
+  private fun extractScriptJson(html: String, scriptId: String): JSONObject? {
+    val idx = html.indexOf(scriptId)
+    if (idx < 0) return null
+    val gt = html.indexOf('>', idx)
+    val end = html.indexOf("</script>", gt)
+    if (gt < 0 || end <= gt) return null
+    val jsonStr = html.substring(gt + 1, end).trim()
+    return runCatching { JSONObject(jsonStr) }.getOrNull()
+  }
+
+  private suspend fun fetchTikTokHtml(targetUrl: String): String {
+    val savedCookie = cookieVault.getCookie(PlatformType.TIKTOK)
+    val reqBuilder = Request.Builder()
+      .url(targetUrl)
+      .header("User-Agent", USER_AGENT)
+      .header("Accept", "text/html,application/xhtml+xml,application/xml;q=0.9,*/*;q=0.8")
+      .header("Accept-Language", "en-US,en;q=0.9")
+    if (savedCookie.isNotBlank()) {
+      reqBuilder.header("Cookie", savedCookie)
+    }
+
+    return try {
+      client.newCall(reqBuilder.build()).execute().use { response ->
+        val setCookies = response.headers("Set-Cookie")
+        if (setCookies.isNotEmpty()) {
+          val merged = mergeCookieStrings(savedCookie, setCookies)
+          if (merged.isNotBlank()) {
+            cookieVault.saveCookie(PlatformType.TIKTOK, merged)
+          }
+        }
+        val body = response.body?.string().orEmpty()
+        val lower = body.lowercase()
+        val isTikTokCaptcha =
+          lower.contains("verifycenter") ||
+            lower.contains("tiktok-verify") ||
+            lower.contains("captcha-disable")
+        if (isTikTokCaptcha) {
+          throw ExtractorException.VerificationRequired(targetUrl, "TikTok verification required")
+        }
+        if (response.code == 404) {
+          throw ExtractorException.Permanent("TikTok page not found (HTTP 404)")
+        }
+        if (response.code == 403) {
+          throw ExtractorException.VerificationRequired(targetUrl, "TikTok browser session required (HTTP 403)")
+        }
+        if (!response.isSuccessful) {
+          throw ExtractorException.Retryable("TikTok HTTP ${response.code}")
+        }
+        body
+      }
+    } catch (e: ExtractorException) {
+      throw e
+    } catch (e: UnknownHostException) {
+      throw ExtractorException.NoInternet("No internet connection")
+    } catch (e: SocketTimeoutException) {
+      throw ExtractorException.Retryable("TikTok connection timed out")
+    } catch (e: IOException) {
+      throw ExtractorException.Retryable("TikTok network error: ${e.message}")
+    }
+  }
+
+  private fun mergeCookieStrings(existing: String, setCookieHeaders: List<String>): String {
+    val map = linkedMapOf<String, String>()
+    existing.split(";").forEach { part ->
+      val eq = part.indexOf('=')
+      if (eq > 0) {
+        map[part.substring(0, eq).trim()] = part.substring(eq + 1).trim()
+      }
+    }
+    setCookieHeaders.forEach { header ->
+      val pair = header.substringBefore(";").trim()
+      val eq = pair.indexOf('=')
+      if (eq > 0) {
+        map[pair.substring(0, eq).trim()] = pair.substring(eq + 1).trim()
+      }
+    }
+    return map.entries.joinToString("; ") { "${it.key}=${it.value}" }
+  }
+
+  private fun parsePostObject(obj: JSONObject, fallbackHandle: String): MediaPost {
+    val author = obj.optJSONObject("author")
+    val handle = author?.optString("unique_id")?.takeIf { it.isNotBlank() } ?: fallbackHandle
+    val videoId = obj.optString("video_id", obj.optString("id", ""))
+    val imagesArr = obj.optJSONArray("images")
+    val slideImages = mutableListOf<String>()
+    if (imagesArr != null) {
+      for (i in 0 until imagesArr.length()) {
+        val img = imagesArr.optString(i)
+        if (img.isNotBlank()) slideImages.add(img)
+      }
+    }
+    val mediaType = if (slideImages.isNotEmpty()) MediaType.PHOTO_SLIDE else MediaType.VIDEO
+    val hdUrl = obj.optString("hdplay", "").ifBlank { obj.optString("play", "") }
+    val sdUrl = obj.optString("play", "").ifBlank { hdUrl }
+    val musicUrl = obj.optString("music", "")
+    val cover = obj.optString("cover", obj.optString("origin_cover", ""))
+    val title = obj.optString("title", "").ifBlank { "TikTok $videoId" }
+    val pageUrl = "https://www.tiktok.com/@$handle/video/$videoId"
+
+    return MediaPost(
+      platform = PlatformType.TIKTOK,
+      externalId = videoId,
+      channelHandle = handle,
+      title = title,
+      thumbnailUrl = cover,
+      sourcePageUrl = pageUrl,
+      downloadUrlHd = hdUrl,
+      downloadUrlSd = sdUrl,
+      audioUrl = musicUrl,
+      slideImageUrls = slideImages,
+      mediaType = mediaType,
+      durationSec = obj.optInt("duration", 0),
+      viewCount = obj.optLong("play_count", 0L),
+      createdAtEpochSec = obj.optLong("create_time", 0L),
+    )
+  }
+
+  internal suspend fun executeJsonGet(apiUrl: String): JSONObject {
+    val req = Request.Builder()
+      .url(apiUrl)
+      .header("User-Agent", USER_AGENT)
+      .header("Accept", "application/json, text/plain, */*")
+      .header("Origin", "https://www.tikwm.com")
+      .header("Referer", "https://www.tikwm.com/")
+      .build()
+    return executeJsonRequest(req)
+  }
+
+  private suspend fun executeJsonPost(apiUrl: String, formBody: FormBody): JSONObject {
+    val req = Request.Builder()
+      .url(apiUrl)
+      .post(formBody)
+      .header("User-Agent", USER_AGENT)
+      .header("Accept", "application/json, text/plain, */*")
+      .header("Origin", "https://www.tikwm.com")
+      .header("Referer", "https://www.tikwm.com/")
+      .build()
+    return executeJsonRequest(req)
+  }
+
+  private suspend fun executeJsonRequest(initialRequest: Request): JSONObject {
+    var attempt = 0
+    while (true) {
+      attempt++
+      try {
+        apiMutex.withLock {
+          val elapsed = System.currentTimeMillis() - lastApiCallAtMs
+          if (lastApiCallAtMs > 0L && elapsed < 1150L) {
+            delay(1150L - elapsed)
+          }
+          lastApiCallAtMs = System.currentTimeMillis()
+        }
+        client.newCall(initialRequest).execute().use { response ->
+          val body = response.body?.string().orEmpty()
+          val lowerBody = body.lowercase()
+          // Never expose tikwm.com in WebView; treat API blocks/Cloudflare as Retryable
+          // and mark cooldown so callers immediately switch to direct TikTok/WebView extraction.
+          if (response.code == 403 || response.code == 429 || response.code >= 500 ||
+            lowerBody.contains("cf-challenge") || lowerBody.contains("just a moment") || lowerBody.contains("cloudflare")
+          ) {
+            tikwmBlockedUntilMs = System.currentTimeMillis() + 60_000L
+            throw ExtractorException.Retryable("API busy or blocked (HTTP ${response.code})")
+          }
+          if (response.code == 404) {
+            throw ExtractorException.Permanent("Resource not found (HTTP 404)")
+          }
+          if (!response.isSuccessful) {
+            throw ExtractorException.Retryable("HTTP ${response.code}")
+          }
+          val json =
+            try {
+              JSONObject(body)
+            } catch (e: org.json.JSONException) {
+              throw ExtractorException.Retryable("Invalid server response (non-JSON)")
+            }
+          val code = json.optInt("code", 0)
+          val msg = json.optString("msg", "")
+          if (code != 0) {
+            val lowerMsg = msg.lowercase()
+            when {
+              lowerMsg.contains("limit") || lowerMsg.contains("1 request") || lowerMsg.contains("frequent") -> {
+                if (attempt < 2) {
+                  delay(1300L)
+                  return@use
+                }
+                throw ExtractorException.Retryable(msg.ifBlank { "Rate limited ($code)" })
+              }
+              lowerMsg.contains("private") || lowerMsg.contains("not exist") || lowerMsg.contains("not found") ->
+                throw ExtractorException.Permanent(msg.ifBlank { "Account private or unavailable" })
+              else ->
+                throw ExtractorException.Retryable(msg.ifBlank { "API code $code" })
+            }
+          }
+          return json
+        }
+      } catch (e: ExtractorException) {
+        throw e
+      } catch (e: UnknownHostException) {
+        throw ExtractorException.NoInternet("No internet connection")
+      } catch (e: SocketTimeoutException) {
+        throw ExtractorException.Retryable("Connection timed out")
+      } catch (e: IOException) {
+        throw ExtractorException.Retryable("Network I/O error: ${e.message}")
+      }
+    }
+  }
+
+  companion object {
+    const val USER_AGENT =
+      "Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/126.0.0.0 Safari/537.36"
+  }
+}

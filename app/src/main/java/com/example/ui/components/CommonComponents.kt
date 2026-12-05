@@ -1,0 +1,345 @@
+package com.example.ui.components
+
+import android.content.Context
+import android.content.Intent
+import android.graphics.Bitmap
+import android.media.MediaMetadataRetriever
+import android.net.Uri
+import android.os.Build
+import android.util.LruCache
+import android.util.Size
+import androidx.compose.foundation.BorderStroke
+import androidx.compose.foundation.Image
+import androidx.compose.foundation.background
+import androidx.compose.foundation.layout.Arrangement
+import androidx.compose.foundation.layout.Box
+import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.Row
+import androidx.compose.foundation.layout.Spacer
+import androidx.compose.foundation.layout.fillMaxSize
+import androidx.compose.foundation.layout.fillMaxWidth
+import androidx.compose.foundation.layout.height
+import androidx.compose.foundation.layout.padding
+import androidx.compose.foundation.layout.size
+import androidx.compose.foundation.layout.width
+import androidx.compose.foundation.shape.RoundedCornerShape
+import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.rounded.AudioFile
+import androidx.compose.material.icons.rounded.VideoFile
+import androidx.compose.material3.Icon
+import androidx.compose.material3.MaterialTheme
+import androidx.compose.material3.Surface
+import androidx.compose.material3.Text
+import androidx.compose.runtime.Composable
+import androidx.compose.runtime.LaunchedEffect
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.remember
+import androidx.compose.runtime.setValue
+import androidx.compose.ui.Alignment
+import androidx.compose.ui.Modifier
+import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.graphics.ImageBitmap
+import androidx.compose.ui.graphics.asImageBitmap
+import androidx.compose.ui.graphics.vector.ImageVector
+import androidx.compose.ui.layout.ContentScale
+import androidx.compose.ui.platform.LocalContext
+import androidx.compose.ui.text.font.FontWeight
+import androidx.compose.ui.text.style.TextAlign
+import androidx.compose.ui.text.style.TextOverflow
+import androidx.compose.ui.unit.dp
+import coil.compose.AsyncImage
+import com.example.extractor.MediaType
+import com.example.ui.theme.NexoSpacing
+import com.example.ui.theme.NexoTheme
+import java.util.Locale
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.withContext
+
+private object LocalVideoThumbCache {
+  val lru = LruCache<String, ImageBitmap>(48)
+}
+
+@Composable
+fun LocalMediaThumbnail(
+  localUri: String,
+  mediaType: MediaType,
+  contentDescription: String,
+  modifier: Modifier = Modifier,
+) {
+  val colors = NexoTheme.colors
+  val context = LocalContext.current
+
+  when (mediaType) {
+    MediaType.AUDIO -> {
+      Box(
+        modifier = modifier.background(colors.surfaceVariant),
+        contentAlignment = Alignment.Center,
+      ) {
+        Icon(
+          imageVector = Icons.Rounded.AudioFile,
+          contentDescription = contentDescription,
+          tint = colors.primaryGlow,
+          modifier = Modifier.size(36.dp),
+        )
+      }
+    }
+    MediaType.PHOTO_SLIDE -> {
+      AsyncImage(
+        model = localUri,
+        contentDescription = contentDescription,
+        contentScale = ContentScale.Crop,
+        modifier = modifier,
+      )
+    }
+    MediaType.VIDEO -> {
+      var thumbnail by remember(localUri) { mutableStateOf(LocalVideoThumbCache.lru.get(localUri)) }
+
+      LaunchedEffect(localUri) {
+        if (thumbnail == null && localUri.isNotBlank()) {
+          val bmp = withContext(Dispatchers.IO) { loadVideoThumbnailBitmap(context, localUri) }
+          if (bmp != null) {
+            val img = bmp.asImageBitmap()
+            LocalVideoThumbCache.lru.put(localUri, img)
+            thumbnail = img
+          }
+        }
+      }
+
+      if (thumbnail != null) {
+        Image(
+          bitmap = thumbnail!!,
+          contentDescription = contentDescription,
+          contentScale = ContentScale.Crop,
+          modifier = modifier,
+        )
+      } else {
+        Box(
+          modifier = modifier.background(colors.surfaceVariant),
+          contentAlignment = Alignment.Center,
+        ) {
+          Icon(
+            imageVector = Icons.Rounded.VideoFile,
+            contentDescription = contentDescription,
+            tint = colors.textMuted,
+            modifier = Modifier.size(28.dp),
+          )
+        }
+      }
+    }
+  }
+}
+
+internal fun loadVideoThumbnailBitmap(context: Context, uriString: String): Bitmap? {
+  if (uriString.isBlank()) return null
+  val uri = runCatching { Uri.parse(uriString) }.getOrNull() ?: return null
+
+  if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.Q && uri.scheme == "content") {
+    val fastThumb =
+      runCatching { context.contentResolver.loadThumbnail(uri, Size(480, 640), null) }.getOrNull()
+    if (fastThumb != null) return fastThumb
+  }
+
+  val retriever = MediaMetadataRetriever()
+  return try {
+    if (uri.scheme == "file") {
+      retriever.setDataSource(uri.path.orEmpty())
+    } else {
+      retriever.setDataSource(context, uri)
+    }
+    val frame =
+      if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.O_MR1) {
+        retriever.getScaledFrameAtTime(
+          500_000L,
+          MediaMetadataRetriever.OPTION_CLOSEST_SYNC,
+          480,
+          640,
+        )
+      } else {
+        retriever.getFrameAtTime(500_000L, MediaMetadataRetriever.OPTION_CLOSEST_SYNC)
+      }
+    frame ?: retriever.getFrameAtTime(0L, MediaMetadataRetriever.OPTION_CLOSEST_SYNC)
+  } catch (_: Throwable) {
+    null
+  } finally {
+    runCatching { retriever.release() }
+  }
+}
+
+fun formatCompactCount(count: Long): String =
+  when {
+    count >= 1_000_000L -> String.format(Locale.US, "%.1fM", count / 1_000_000.0)
+    count >= 1_000L -> String.format(Locale.US, "%.1fK", count / 1_000.0)
+    else -> count.toString()
+  }
+
+fun formatDurationSec(seconds: Int): String {
+  if (seconds <= 0) return "00:00"
+  val mins = seconds / 60
+  val secs = seconds % 60
+  return String.format(Locale.US, "%02d:%02d", mins, secs)
+}
+
+fun formatFileBytes(bytes: Long): String {
+  if (bytes <= 0L) return "0 MB"
+  val mb = bytes / (1024.0 * 1024.0)
+  return if (mb >= 1024.0) {
+    String.format(Locale.US, "%.2f GB", mb / 1024.0)
+  } else {
+    String.format(Locale.US, "%.1f MB", mb)
+  }
+}
+
+fun shareMediaUri(context: Context, uriString: String, title: String, mimeType: String) {
+  runCatching {
+    val uri = Uri.parse(uriString)
+    val intent =
+      Intent(Intent.ACTION_SEND).apply {
+        type = mimeType
+        putExtra(Intent.EXTRA_STREAM, uri)
+        putExtra(Intent.EXTRA_TEXT, title)
+        addFlags(Intent.FLAG_GRANT_READ_URI_PERMISSION)
+      }
+    context.startActivity(Intent.createChooser(intent, title))
+  }
+}
+
+@Composable
+fun NexoEmptyState(
+  icon: ImageVector,
+  title: String,
+  description: String,
+  modifier: Modifier = Modifier,
+) {
+  val colors = NexoTheme.colors
+  Surface(
+    modifier = modifier.fillMaxWidth(),
+    shape = RoundedCornerShape(20.dp),
+    color = colors.surface,
+    border = BorderStroke(1.dp, colors.borderSubtle),
+  ) {
+    Column(
+      modifier = Modifier.padding(horizontal = NexoSpacing.xl, vertical = NexoSpacing.xxl),
+      horizontalAlignment = Alignment.CenterHorizontally,
+      verticalArrangement = Arrangement.Center,
+    ) {
+      Surface(
+        shape = RoundedCornerShape(16.dp),
+        color = colors.primary.copy(alpha = 0.14f),
+      ) {
+        Icon(
+          imageVector = icon,
+          contentDescription = null,
+          tint = colors.primaryGlow,
+          modifier = Modifier.padding(14.dp).size(32.dp),
+        )
+      }
+      Spacer(Modifier.height(NexoSpacing.md))
+      Text(
+        text = title,
+        style = MaterialTheme.typography.titleMedium,
+        color = colors.textPrimary,
+        textAlign = TextAlign.Center,
+      )
+      Spacer(Modifier.height(NexoSpacing.xs))
+      Text(
+        text = description,
+        style = MaterialTheme.typography.bodyMedium,
+        color = colors.textSecondary,
+        textAlign = TextAlign.Center,
+      )
+    }
+  }
+}
+
+@Composable
+fun StatusPillBadge(
+  text: String,
+  tint: Color,
+  icon: ImageVector? = null,
+  modifier: Modifier = Modifier,
+) {
+  Surface(
+    modifier = modifier,
+    shape = RoundedCornerShape(999.dp),
+    color = tint.copy(alpha = 0.18f),
+    border = BorderStroke(1.dp, tint.copy(alpha = 0.45f)),
+  ) {
+    Row(
+      modifier = Modifier.padding(horizontal = 8.dp, vertical = 3.dp),
+      verticalAlignment = Alignment.CenterVertically,
+      horizontalArrangement = Arrangement.spacedBy(4.dp),
+    ) {
+      if (icon != null) {
+        Icon(
+          imageVector = icon,
+          contentDescription = null,
+          tint = tint,
+          modifier = Modifier.size(12.dp),
+        )
+      }
+      Text(
+        text = text,
+        style = MaterialTheme.typography.labelSmall,
+        fontWeight = FontWeight.SemiBold,
+        color = tint,
+      )
+    }
+  }
+}
+
+@Composable
+fun NexoScreenHeader(
+  title: String,
+  subtitle: String,
+  icon: ImageVector,
+  modifier: Modifier = Modifier,
+  trailingContent: (@Composable () -> Unit)? = null,
+) {
+  val colors = NexoTheme.colors
+  Row(
+    modifier = modifier.fillMaxWidth().padding(top = NexoSpacing.md, bottom = NexoSpacing.sm),
+    verticalAlignment = Alignment.CenterVertically,
+    horizontalArrangement = Arrangement.SpaceBetween,
+  ) {
+    Row(
+      modifier = Modifier.weight(1f),
+      verticalAlignment = Alignment.CenterVertically,
+      horizontalArrangement = Arrangement.spacedBy(12.dp),
+    ) {
+      Surface(
+        shape = RoundedCornerShape(14.dp),
+        color = colors.primary.copy(alpha = 0.14f),
+        border = BorderStroke(1.dp, colors.primary.copy(alpha = 0.3f)),
+        modifier = Modifier.size(44.dp),
+      ) {
+        Icon(
+          imageVector = icon,
+          contentDescription = null,
+          tint = colors.primaryGlow,
+          modifier = Modifier.padding(10.dp),
+        )
+      }
+      Column(verticalArrangement = Arrangement.spacedBy(2.dp)) {
+        Text(
+          text = title,
+          style = MaterialTheme.typography.headlineMedium,
+          color = colors.textPrimary,
+          maxLines = 1,
+          overflow = TextOverflow.Ellipsis,
+        )
+        Text(
+          text = subtitle,
+          style = MaterialTheme.typography.bodyMedium,
+          color = colors.textSecondary,
+          maxLines = 1,
+          overflow = TextOverflow.Ellipsis,
+        )
+      }
+    }
+    if (trailingContent != null) {
+      Spacer(Modifier.width(8.dp))
+      trailingContent()
+    }
+  }
+}
