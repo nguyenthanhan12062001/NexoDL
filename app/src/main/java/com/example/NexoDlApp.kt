@@ -33,6 +33,8 @@ class NexoDlApp : Application(), ImageLoaderFactory {
     private set
   lateinit var downloadEngine: DownloadEngine
     private set
+  lateinit var updateChecker: com.example.update.GitHubUpdateChecker
+    private set
 
   private lateinit var appHttpClient: OkHttpClient
 
@@ -101,6 +103,7 @@ class NexoDlApp : Application(), ImageLoaderFactory {
         cookieVault = cookieVault,
         liveBus = liveBus,
       )
+    updateChecker = com.example.update.GitHubUpdateChecker(appHttpClient)
     downloadEngine.startObserving()
   }
 

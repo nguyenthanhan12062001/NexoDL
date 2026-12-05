@@ -70,6 +70,8 @@ import com.example.ui.components.FeatureDiscoverySpotlight
 import com.example.ui.components.FirstLaunchOnboardingOverlay
 import com.example.ui.components.LiveActivityDock
 import com.example.ui.components.LiveLogBottomSheet
+import com.example.ui.components.UpdateAvailableDialog
+import com.example.update.GitHubUpdateChecker
 import com.example.ui.screens.ChannelsScreen
 import com.example.ui.screens.DownloadsScreen
 import com.example.ui.screens.LibraryScreen
@@ -152,6 +154,8 @@ private fun NexoRootContent(viewModel: NexoViewModel) {
   val storageOverview by viewModel.storageOverview.collectAsStateWithLifecycle()
   val toastMessage by viewModel.toastMessage.collectAsStateWithLifecycle()
   val clipboardSuggestion by viewModel.clipboardSuggestion.collectAsStateWithLifecycle()
+  val updateInfo by viewModel.updateInfo.collectAsStateWithLifecycle()
+  val isCheckingUpdate by viewModel.isCheckingUpdate.collectAsStateWithLifecycle()
 
   val lifecycleOwner = LocalLifecycleOwner.current
   DisposableEffect(lifecycleOwner) {

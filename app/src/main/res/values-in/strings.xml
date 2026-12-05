@@ -204,4 +204,19 @@
     <string name="disc_step_4_title">4. Aturan, Penyimpanan &amp; Multibahasa</string>
     <string name="disc_step_4_desc">Atur aturan unduh per saluran, ganti bahasa Inggris/Vietnam/Indonesia, dan cek statistik penyimpanan.</string>
     <string name="disc_finish">Mulai Gunakan NexoDL</string>
+
+    <!-- GitHub Auto-Update & Notifications -->
+    <string name="update_dialog_title">Versi Baru Tersedia</string>
+    <string name="update_size_label">Ukuran Unduhan</string>
+    <string name="update_changelog_title">Yang baru dalam rilis ini</string>
+    <string name="update_action_download">Unduh Pembaruan APK</string>
+    <string name="update_action_view_github">Lihat di GitHub</string>
+    <string name="update_action_later">Nanti</string>
+    <string name="update_already_latest">Anda menggunakan versi terbaru (%1$s)</string>
+    <string name="update_check_failed">Tidak dapat memeriksa pembaruan. Silakan periksa koneksi internet.</string>
+    <string name="settings_update_section">Pembaruan Aplikasi</string>
+    <string name="settings_auto_check_updates">Periksa pembaruan otomatis</string>
+    <string name="settings_check_updates_now">Periksa pembaruan sekarang</string>
+    <string name="settings_checking_updates">Memeriksa pembaruan…</string>
+    <string name="settings_current_version_label">Versi saat ini: %1$s</string>
 </resources>

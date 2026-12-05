@@ -64,6 +64,8 @@ data class AppPreferences(
   val lastBackgroundSyncAt: Long = 0L,
   val themeMode: AppThemeMode = AppThemeMode.SYSTEM,
   val skipDuplicates: Boolean = true,
+  val autoCheckUpdates: Boolean = true,
+  val lastUpdateCheckAt: Long = 0L,
 )
 
 class UserPreferencesRepository(private val context: Context) {
@@ -82,6 +84,8 @@ class UserPreferencesRepository(private val context: Context) {
     val LAST_BG_SYNC_AT = longPreferencesKey("last_bg_sync_at")
     val THEME_MODE = stringPreferencesKey("theme_mode")
     val SKIP_DUPLICATES = booleanPreferencesKey("skip_duplicates")
+    val AUTO_CHECK_UPDATES = booleanPreferencesKey("auto_check_updates")
+    val LAST_UPDATE_CHECK_AT = longPreferencesKey("last_update_check_at")
   }
 
   val preferences: Flow<AppPreferences> =
@@ -108,6 +112,8 @@ class UserPreferencesRepository(private val context: Context) {
         lastBackgroundSyncAt = prefs[Keys.LAST_BG_SYNC_AT] ?: 0L,
         themeMode = AppThemeMode.fromCode(prefs[Keys.THEME_MODE]),
         skipDuplicates = prefs[Keys.SKIP_DUPLICATES] ?: true,
+        autoCheckUpdates = prefs[Keys.AUTO_CHECK_UPDATES] ?: true,
+        lastUpdateCheckAt = prefs[Keys.LAST_UPDATE_CHECK_AT] ?: 0L,
       )
     }
 
@@ -117,6 +123,14 @@ class UserPreferencesRepository(private val context: Context) {
 
   suspend fun setSkipDuplicates(skip: Boolean) {
     context.nexoDataStore.edit { it[Keys.SKIP_DUPLICATES] = skip }
+  }
+
+  suspend fun setAutoCheckUpdates(enabled: Boolean) {
+    context.nexoDataStore.edit { it[Keys.AUTO_CHECK_UPDATES] = enabled }
+  }
+
+  suspend fun setLastUpdateCheckAt(timestamp: Long) {
+    context.nexoDataStore.edit { it[Keys.LAST_UPDATE_CHECK_AT] = timestamp }
   }
 
   suspend fun setViewLayoutMode(mode: ViewLayoutMode) {

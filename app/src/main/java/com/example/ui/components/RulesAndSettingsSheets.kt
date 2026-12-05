@@ -15,10 +15,14 @@ import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.text.KeyboardOptions
 import androidx.compose.foundation.verticalScroll
+import androidx.compose.foundation.layout.width
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.rounded.Settings
+import androidx.compose.material.icons.rounded.SystemUpdate
 import androidx.compose.material.icons.rounded.Tune
 import androidx.compose.material3.Button
+import androidx.compose.material3.ButtonDefaults
+import androidx.compose.material3.CircularProgressIndicator
 import androidx.compose.material3.ExperimentalMaterial3Api
 import androidx.compose.material3.FilterChip
 import androidx.compose.material3.FilterChipDefaults
@@ -209,6 +213,9 @@ fun AdvancedSettingsSheet(
   onAutoSyncWifiOnlyChange: (Boolean) -> Unit = {},
   onThemeModeChange: (AppThemeMode) -> Unit = {},
   onSkipDuplicatesChange: (Boolean) -> Unit = {},
+  onAutoCheckUpdatesChange: (Boolean) -> Unit = {},
+  onCheckUpdatesNow: () -> Unit = {},
+  isCheckingUpdate: Boolean = false,
 ) {
   val colors = NexoTheme.colors
   var concurrent by remember(prefs.concurrentDownloads) { mutableIntStateOf(prefs.concurrentDownloads) }
@@ -437,6 +444,49 @@ fun AdvancedSettingsSheet(
           onCheckedChange = onSkipDuplicatesChange,
           modifier = Modifier.testTag("skip_duplicates_switch"),
         )
+      }
+
+      HorizontalDivider(color = colors.borderSubtle)
+      Text(stringResource(R.string.settings_update_section), style = MaterialTheme.typography.labelLarge, color = colors.textSecondary)
+
+      Row(
+        modifier = Modifier.fillMaxWidth(),
+        verticalAlignment = Alignment.CenterVertically,
+        horizontalArrangement = Arrangement.SpaceBetween,
+      ) {
+        Text(stringResource(R.string.settings_auto_check_updates), style = MaterialTheme.typography.bodyLarge, color = colors.textPrimary)
+        Switch(
+          checked = prefs.autoCheckUpdates,
+          onCheckedChange = onAutoCheckUpdatesChange,
+          modifier = Modifier.testTag("auto_check_updates_switch"),
+        )
+      }
+
+      Button(
+        onClick = onCheckUpdatesNow,
+        enabled = !isCheckingUpdate,
+        shape = RoundedCornerShape(12.dp),
+        colors =
+          ButtonDefaults.buttonColors(
+            containerColor = colors.primary.copy(alpha = 0.16f),
+            contentColor = colors.primaryGlow,
+          ),
+        border = BorderStroke(1.dp, colors.primary.copy(alpha = 0.35f)),
+        modifier = Modifier.fillMaxWidth().testTag("check_updates_btn"),
+      ) {
+        if (isCheckingUpdate) {
+          CircularProgressIndicator(
+            modifier = Modifier.size(16.dp),
+            strokeWidth = 2.dp,
+            color = colors.primaryGlow,
+          )
+          Spacer(Modifier.width(8.dp))
+          Text(stringResource(R.string.settings_checking_updates))
+        } else {
+          Icon(Icons.Rounded.SystemUpdate, contentDescription = null, modifier = Modifier.size(18.dp))
+          Spacer(Modifier.width(8.dp))
+          Text(stringResource(R.string.settings_check_updates_now))
+        }
       }
     }
   }

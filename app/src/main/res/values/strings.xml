@@ -204,4 +204,19 @@
     <string name="disc_step_4_title">4. Rules, Storage &amp; Multilingual About</string>
     <string name="disc_step_4_desc">Configure per-channel download rules, switch English, Vietnamese or Indonesian, and inspect storage stats.</string>
     <string name="disc_finish">Start Using NexoDL</string>
+
+    <!-- GitHub Auto-Update & Notifications -->
+    <string name="update_dialog_title">New Version Available</string>
+    <string name="update_size_label">Download Size</string>
+    <string name="update_changelog_title">What\'s new in this release</string>
+    <string name="update_action_download">Download APK Update</string>
+    <string name="update_action_view_github">View on GitHub</string>
+    <string name="update_action_later">Later</string>
+    <string name="update_already_latest">You are using the latest version (%1$s)</string>
+    <string name="update_check_failed">Unable to check for updates. Please check your connection.</string>
+    <string name="settings_update_section">App Updates</string>
+    <string name="settings_auto_check_updates">Auto-check for new updates</string>
+    <string name="settings_check_updates_now">Check for updates now</string>
+    <string name="settings_checking_updates">Checking for updates…</string>
+    <string name="settings_current_version_label">Current version: %1$s</string>
 </resources>

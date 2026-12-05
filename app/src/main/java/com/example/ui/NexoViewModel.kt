@@ -5,6 +5,9 @@ import androidx.lifecycle.ViewModel
 import androidx.lifecycle.ViewModelProvider
 import androidx.lifecycle.viewModelScope
 import com.example.NexoDlApp
+import com.example.R
+import com.example.update.AppUpdateInfo
+import com.example.update.GitHubUpdateChecker
 import com.example.data.local.AppLanguage
 import com.example.data.local.AppPreferences
 import com.example.data.local.AppThemeMode
@@ -106,6 +109,7 @@ class NexoViewModel(
   private val downloadEngine: DownloadEngine,
   private val storageHelper: MediaStorageHelper,
   private val liveBus: LiveActivityBus,
+  private val updateChecker: GitHubUpdateChecker = GitHubUpdateChecker(),
 ) : ViewModel() {
 
   private val _scannerState = MutableStateFlow(ScannerUiState())
@@ -119,6 +123,19 @@ class NexoViewModel(
 
   private val _downloadSortOrder = MutableStateFlow(DownloadSortOrder.DEFAULT)
   val downloadSortOrder: StateFlow<DownloadSortOrder> = _downloadSortOrder.asStateFlow()
+
+  private val _updateInfo = MutableStateFlow<AppUpdateInfo?>(null)
+  val updateInfo: StateFlow<AppUpdateInfo?> = _updateInfo.asStateFlow()
+
+  private val _isCheckingUpdate = MutableStateFlow(false)
+  val isCheckingUpdate: StateFlow<Boolean> = _isCheckingUpdate.asStateFlow()
+
+  init {
+    viewModelScope.launch {
+      kotlinx.coroutines.delay(2000L)
+      checkForUpdates(isManual = false)
+    }
+  }
 
   private val _toastMessage = MutableStateFlow<String?>(null)
   val toastMessage: StateFlow<String?> = _toastMessage.asStateFlow()
@@ -840,6 +857,49 @@ class NexoViewModel(
     _toastMessage.value = null
   }
 
+  fun setAutoCheckUpdates(enabled: Boolean) {
+    viewModelScope.launch { prefsRepo.setAutoCheckUpdates(enabled) }
+  }
+
+  fun checkForUpdates(isManual: Boolean = false) {
+    if (_isCheckingUpdate.value) return
+    viewModelScope.launch {
+      val currentPrefs = preferences.value
+      if (!isManual && !currentPrefs.autoCheckUpdates) {
+        return@launch
+      }
+
+      val now = System.currentTimeMillis()
+      // Throttle auto-checks to at most once per 4 hours
+      if (!isManual && now - currentPrefs.lastUpdateCheckAt < 4 * 3600 * 1000L) {
+        return@launch
+      }
+
+      _isCheckingUpdate.value = true
+      try {
+        prefsRepo.setLastUpdateCheckAt(now)
+        val result = updateChecker.checkForUpdate()
+        result.onSuccess { info ->
+          if (info.hasUpdate) {
+            _updateInfo.value = info
+          } else if (isManual) {
+            showToast(appContext.getString(R.string.update_already_latest, info.currentVersion))
+          }
+        }.onFailure {
+          if (isManual) {
+            showToast(appContext.getString(R.string.update_check_failed))
+          }
+        }
+      } finally {
+        _isCheckingUpdate.value = false
+      }
+    }
+  }
+
+  fun dismissUpdateDialog() {
+    _updateInfo.value = null
+  }
+
   class Factory(private val app: NexoDlApp) : ViewModelProvider.Factory {
     @Suppress("UNCHECKED_CAST")
     override fun <T : ViewModel> create(modelClass: Class<T>): T {
@@ -851,6 +911,7 @@ class NexoViewModel(
         downloadEngine = app.downloadEngine,
         storageHelper = app.storageHelper,
         liveBus = app.liveBus,
+        updateChecker = app.updateChecker,
       ) as T
     }
   }
