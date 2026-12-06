@@ -806,7 +806,7 @@ class NexoViewModel(
       val audioMode =
         channelRule?.audioMode
           ?: if (prefs.saveAudioMp3) AudioMode.VIDEO_PLUS_MP3 else AudioMode.KEEP_ORIGINAL
-      val qualityPreset = channelRule?.qualityPreset ?: prefs.qualityPreset
+      val qualityPreset = prefs.qualityPreset
       val count =
         repository.enqueuePosts(
           posts = listOf(post),
@@ -831,6 +831,9 @@ class NexoViewModel(
     viewModelScope.launch {
       prefsRepo.setQualityPreset(preset)
     }
+  }
+
+  fun resetCustomQualitiesForSelected() {
     _scannerState.update { state ->
       state.copy(
         selectedQualityByPostId = state.selectedQualityByPostId - state.selectedIds,
@@ -846,8 +849,8 @@ class NexoViewModel(
     viewModelScope.launch {
       val prefs = prefsRepo.preferences.first()
       val channelRule = state.profile?.let { repository.getChannelById("${it.platform.id}:${it.handle}") }
-      val preferHd = channelRule?.preferHd ?: prefs.preferHd
-      val qualityPreset = channelRule?.qualityPreset ?: prefs.qualityPreset
+      val preferHd = prefs.preferHd
+      val qualityPreset = prefs.qualityPreset
       val audioMode =
         channelRule?.audioMode
           ?: if (prefs.saveAudioMp3) AudioMode.VIDEO_PLUS_MP3 else AudioMode.KEEP_ORIGINAL

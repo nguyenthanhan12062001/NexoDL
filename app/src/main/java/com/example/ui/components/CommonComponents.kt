@@ -3,6 +3,10 @@ package com.example.ui.components
 import android.content.Context
 import android.content.Intent
 import android.graphics.Bitmap
+import android.graphics.BitmapFactory
+import android.media.MediaCodecInfo
+import android.media.MediaExtractor
+import android.media.MediaFormat
 import android.media.MediaMetadataRetriever
 import android.net.Uri
 import android.os.Build
@@ -49,15 +53,18 @@ import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import coil.compose.AsyncImage
+import com.example.extractor.DeviceCodecSupport
 import com.example.extractor.MediaType
 import com.example.ui.theme.NexoSpacing
 import com.example.ui.theme.NexoTheme
+import java.io.File
 import java.util.Locale
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.withContext
 
 private object LocalVideoThumbCache {
   val lru = LruCache<String, ImageBitmap>(48)
+  val failedUris = LruCache<String, Boolean>(128)
 }
 
 @Composable
@@ -96,12 +103,18 @@ fun LocalMediaThumbnail(
       var thumbnail by remember(localUri) { mutableStateOf(LocalVideoThumbCache.lru.get(localUri)) }
 
       LaunchedEffect(localUri) {
-        if (thumbnail == null && localUri.isNotBlank()) {
+        if (
+          thumbnail == null &&
+            localUri.isNotBlank() &&
+            LocalVideoThumbCache.failedUris.get(localUri) != true
+        ) {
           val bmp = withContext(Dispatchers.IO) { loadVideoThumbnailBitmap(context, localUri) }
           if (bmp != null) {
             val img = bmp.asImageBitmap()
             LocalVideoThumbCache.lru.put(localUri, img)
             thumbnail = img
+          } else {
+            LocalVideoThumbCache.failedUris.put(localUri, true)
           }
         }
       }
@@ -131,8 +144,25 @@ fun LocalMediaThumbnail(
 }
 
 internal fun loadVideoThumbnailBitmap(context: Context, uriString: String): Bitmap? {
-  if (uriString.isBlank()) return null
+  if (uriString.isBlank() || LocalVideoThumbCache.failedUris.get(uriString) == true) return null
   val uri = runCatching { Uri.parse(uriString) }.getOrNull() ?: return null
+
+  val hasContent =
+    if (uri.scheme == "file") {
+      val file = File(uri.path.orEmpty())
+      file.exists() && file.length() >= 128L
+    } else {
+      runCatching {
+        context.contentResolver.openAssetFileDescriptor(uri, "r")?.use { afd ->
+          afd.length != 0L
+        } ?: false
+      }.getOrDefault(false)
+    }
+  if (!hasContent) return null
+
+  if (!canExtractDecodableVideoFrame(context, uri)) {
+    return null
+  }
 
   if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.Q && uri.scheme == "content") {
     val fastThumb =
@@ -145,25 +175,107 @@ internal fun loadVideoThumbnailBitmap(context: Context, uriString: String): Bitm
     if (uri.scheme == "file") {
       retriever.setDataSource(uri.path.orEmpty())
     } else {
-      retriever.setDataSource(context, uri)
-    }
-    val frame =
-      if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.O_MR1) {
-        retriever.getScaledFrameAtTime(
-          500_000L,
-          MediaMetadataRetriever.OPTION_CLOSEST_SYNC,
-          480,
-          640,
-        )
-      } else {
-        retriever.getFrameAtTime(500_000L, MediaMetadataRetriever.OPTION_CLOSEST_SYNC)
+      val setViaFd =
+        runCatching {
+          context.contentResolver.openFileDescriptor(uri, "r")?.use { pfd ->
+            retriever.setDataSource(pfd.fileDescriptor)
+            true
+          } ?: false
+        }.getOrDefault(false)
+      if (!setViaFd) {
+        retriever.setDataSource(context, uri)
       }
-    frame ?: retriever.getFrameAtTime(0L, MediaMetadataRetriever.OPTION_CLOSEST_SYNC)
+    }
+    if (retriever.extractMetadata(MediaMetadataRetriever.METADATA_KEY_HAS_VIDEO) != "yes") {
+      return null
+    }
+    retriever.embeddedPicture?.let { cover ->
+      BitmapFactory.decodeByteArray(cover, 0, cover.size)?.let { return it }
+    }
+    val durationMs =
+      retriever.extractMetadata(MediaMetadataRetriever.METADATA_KEY_DURATION)?.toLongOrNull() ?: 0L
+    val targetTimeUs = if (durationMs > 1000L) 500_000L else 0L
+    if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.O_MR1) {
+      retriever.getScaledFrameAtTime(
+        targetTimeUs,
+        MediaMetadataRetriever.OPTION_CLOSEST_SYNC,
+        480,
+        640,
+      )
+    } else {
+      retriever.getFrameAtTime(targetTimeUs, MediaMetadataRetriever.OPTION_CLOSEST_SYNC)
+    }
   } catch (_: Throwable) {
     null
   } finally {
     runCatching { retriever.release() }
   }
+}
+
+private fun canExtractDecodableVideoFrame(context: Context, uri: Uri): Boolean {
+  val extractor = MediaExtractor()
+  return try {
+    if (uri.scheme == "file") {
+      extractor.setDataSource(uri.path.orEmpty())
+    } else {
+      extractor.setDataSource(context, uri, null)
+    }
+    for (i in 0 until extractor.trackCount) {
+      val format = extractor.getTrackFormat(i)
+      val mime = format.getString(MediaFormat.KEY_MIME).orEmpty()
+      if (!mime.startsWith("video/", ignoreCase = true)) continue
+      val width =
+        if (format.containsKey(MediaFormat.KEY_WIDTH)) format.getInteger(MediaFormat.KEY_WIDTH)
+        else 0
+      val height =
+        if (format.containsKey(MediaFormat.KEY_HEIGHT)) format.getInteger(MediaFormat.KEY_HEIGHT)
+        else 0
+      if (width <= 0 || height <= 0) return false
+      val isTenBitHdr = isTenBitHdrFormat(mime, format)
+      return DeviceCodecSupport.canDecodeVideoFormat(mime, width, height, isTenBitHdr)
+    }
+    false
+  } catch (_: Throwable) {
+    false
+  } finally {
+    runCatching { extractor.release() }
+  }
+}
+
+private fun isTenBitHdrFormat(mime: String, format: MediaFormat): Boolean {
+  if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.N && format.containsKey(MediaFormat.KEY_COLOR_TRANSFER)) {
+    val transfer = format.getInteger(MediaFormat.KEY_COLOR_TRANSFER)
+    if (
+      transfer == MediaFormat.COLOR_TRANSFER_ST2084 ||
+        transfer == MediaFormat.COLOR_TRANSFER_HLG
+    ) {
+      return true
+    }
+  }
+  if (format.containsKey(MediaFormat.KEY_PROFILE)) {
+    val profile = format.getInteger(MediaFormat.KEY_PROFILE)
+    val lowerMime = mime.lowercase()
+    if (
+      lowerMime == "video/hevc" &&
+        (profile == MediaCodecInfo.CodecProfileLevel.HEVCProfileMain10 ||
+          (Build.VERSION.SDK_INT >= Build.VERSION_CODES.N &&
+            (profile == MediaCodecInfo.CodecProfileLevel.HEVCProfileMain10HDR10 ||
+              (Build.VERSION.SDK_INT >= Build.VERSION_CODES.Q &&
+                profile == MediaCodecInfo.CodecProfileLevel.HEVCProfileMain10HDR10Plus))))
+    ) {
+      return true
+    }
+    if (
+      lowerMime == "video/av01" &&
+        Build.VERSION.SDK_INT >= Build.VERSION_CODES.Q &&
+        (profile == MediaCodecInfo.CodecProfileLevel.AV1ProfileMain10 ||
+          profile == MediaCodecInfo.CodecProfileLevel.AV1ProfileMain10HDR10 ||
+          profile == MediaCodecInfo.CodecProfileLevel.AV1ProfileMain10HDR10Plus)
+    ) {
+      return true
+    }
+  }
+  return false
 }
 
 fun formatCompactCount(count: Long): String =

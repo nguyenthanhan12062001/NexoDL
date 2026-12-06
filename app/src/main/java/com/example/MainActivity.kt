@@ -510,19 +510,23 @@ private fun NexoRootContent(viewModel: NexoViewModel) {
 
     if (scannerState.showBatchQualitySheet) {
       val selectedPosts = scannerState.videos.filter { scannerState.selectedIds.contains(it.externalId) }
-      if (selectedPosts.isNotEmpty()) {
-        BatchQualityPickerSheet(
-          selectedPosts = selectedPosts,
-          activePreset = prefs.qualityPreset,
-          selectedQualityByPostId = scannerState.selectedQualityByPostId,
-          onSelectPreset = viewModel::applyBatchQualityPreset,
-          onEditPostQuality = { post ->
-            viewModel.dismissBatchQualitySheet()
-            viewModel.openQualityPicker(post)
-          },
-          onDismiss = viewModel::dismissBatchQualitySheet,
-        )
-      }
+      BatchQualityPickerSheet(
+        selectedPosts = selectedPosts,
+        activePreset = prefs.qualityPreset,
+        selectedQualityByPostId = scannerState.selectedQualityByPostId,
+        onSelectPreset = viewModel::applyBatchQualityPreset,
+        onEditPostQuality = { post ->
+          viewModel.dismissBatchQualitySheet()
+          viewModel.openQualityPicker(post)
+        },
+        onResetCustomQualities = viewModel::resetCustomQualitiesForSelected,
+        onDownloadAll = {
+          requestNotifIfNeeded()
+          viewModel.dismissBatchQualitySheet()
+          viewModel.enqueueSelectedVideos()
+        },
+        onDismiss = viewModel::dismissBatchQualitySheet,
+      )
     }
 
     CaptchaVerificationDialog(

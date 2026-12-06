@@ -33,6 +33,14 @@ enum class VideoQualityPreset(val code: String) {
   }
 }
 
+enum class VideoQualityTier(val code: String, val rank: Int) {
+  ULTRA_HD("4k", 5),
+  QHD_2K("2k", 4),
+  FULL_HD("1080p", 3),
+  HD("720p", 2),
+  SD("sd", 1),
+}
+
 data class VideoQualityOption(
   val id: String,
   val resolutionLabel: String,
@@ -46,6 +54,7 @@ data class VideoQualityOption(
   val url: String,
   val fallbackUrls: List<String> = emptyList(),
   val hasDetailedMetadata: Boolean = false,
+  val isHdr: Boolean = false,
 ) {
   val shortSide: Int
     get() =
@@ -56,14 +65,45 @@ data class VideoQualityOption(
         else -> inferredShortSideFromLabel()
       }
 
+  val longSide: Int
+    get() =
+      when {
+        width > 0 && height > 0 -> maxOf(width, height)
+        width > 0 -> width
+        height > 0 -> height
+        else -> 0
+      }
+
+  val tier: VideoQualityTier
+    get() =
+      when {
+        shortSide >= 2000 || longSide >= 3600 || resolutionLabel.equals("4K", ignoreCase = true) ->
+          VideoQualityTier.ULTRA_HD
+        shortSide >= 1400 || longSide >= 2400 || resolutionLabel.equals("2K", ignoreCase = true) ->
+          VideoQualityTier.QHD_2K
+        shortSide >= 1000 ||
+          (shortSide >= 960 && longSide >= 1880) ||
+          resolutionLabel.equals("1080p", ignoreCase = true) ||
+          resolutionLabel.equals("HD", ignoreCase = true) ->
+          VideoQualityTier.FULL_HD
+        shortSide >= 700 ||
+          (shortSide >= 680 && longSide >= 1240) ||
+          resolutionLabel.equals("720p", ignoreCase = true) ->
+          VideoQualityTier.HD
+        else -> VideoQualityTier.SD
+      }
+
   val isUltraHd: Boolean
-    get() = shortSide >= 2000 || resolutionLabel == "4K"
+    get() = tier == VideoQualityTier.ULTRA_HD
 
   val is2kOrHigher: Boolean
-    get() = shortSide >= 1400 || resolutionLabel == "4K" || resolutionLabel == "2K"
+    get() = tier == VideoQualityTier.ULTRA_HD || tier == VideoQualityTier.QHD_2K
 
   val isHighFps: Boolean
     get() = fps >= 50
+
+  val isEfficientCodec: Boolean
+    get() = codec == "HEVC" || codec == "AV1"
 
   val shortBadgeText: String
     get() = buildString {
@@ -86,12 +126,26 @@ data class VideoQualityOption(
       if (codec.isNotBlank()) add(codec)
     }.joinToString(" • ")
 
+  /**
+   * Returns exact stream byte size if reported by the platform, otherwise estimates size
+   * from bitrate and video duration. Pair.second is true when estimated.
+   */
+  fun effectiveSizeBytes(durationSec: Int): Pair<Long, Boolean> {
+    if (dataSizeBytes > 0L) return dataSizeBytes to false
+    if (bitrate > 0L && durationSec > 0) {
+      val estimated = (bitrate * durationSec.toLong()) / 8L
+      if (estimated > 0L) return estimated to true
+    }
+    return 0L to false
+  }
+
   private fun inferredShortSideFromLabel(): Int =
     when {
       resolutionLabel.contains("4K", ignoreCase = true) || resolutionLabel.contains("2160") -> 2160
       resolutionLabel.contains("2K", ignoreCase = true) || resolutionLabel.contains("1440") -> 1440
-      resolutionLabel.contains("1080") -> 1080
+      resolutionLabel.contains("1080") || resolutionLabel.contains("FHD", ignoreCase = true) -> 1080
       resolutionLabel.contains("720") -> 720
+      resolutionLabel.contains("576") -> 576
       resolutionLabel.contains("540") -> 540
       resolutionLabel.contains("480") -> 480
       resolutionLabel.contains("360") -> 360
@@ -102,6 +156,33 @@ data class VideoQualityOption(
 }
 
 object VideoQualitySelector {
+  @Volatile
+  var deviceCompatibilityChecker: (VideoQualityOption) -> Boolean = { true }
+
+  fun isDirectMp4StreamUrl(url: String, formatHint: String = ""): Boolean {
+    val trimmed = url.trim()
+    if (!trimmed.startsWith("http", ignoreCase = true)) return false
+    val lowerFormat = formatHint.lowercase()
+    if (
+      lowerFormat.contains("dash") ||
+      lowerFormat.contains("mpd") ||
+      lowerFormat.contains("hls") ||
+      lowerFormat.contains("m3u8")
+    ) {
+      return false
+    }
+    val pathOnly = trimmed.substringBefore('?').substringBefore('#').lowercase()
+    if (
+      pathOnly.endsWith(".m3u8") ||
+      pathOnly.endsWith(".mpd") ||
+      pathOnly.endsWith(".m4s") ||
+      pathOnly.endsWith(".ts")
+    ) {
+      return false
+    }
+    return true
+  }
+
   fun resolveResolutionLabel(width: Int, height: Int, hintText: String = ""): String {
     val shortSide =
       when {
@@ -115,8 +196,8 @@ object VideoQualitySelector {
       return when {
         shortSide >= 2000 || longSide >= 3600 -> "4K"
         shortSide >= 1400 || longSide >= 2400 -> "2K"
-        shortSide >= 1000 -> "1080p"
-        shortSide >= 700 -> "720p"
+        shortSide >= 1000 || (shortSide >= 960 && longSide >= 1880) -> "1080p"
+        shortSide >= 700 || (shortSide >= 680 && longSide >= 1240) -> "720p"
         shortSide >= 500 -> "540p"
         shortSide >= 420 -> "480p"
         else -> "360p"
@@ -124,13 +205,14 @@ object VideoQualitySelector {
     }
     val lower = hintText.lowercase()
     return when {
-      lower.contains("2160") || lower.contains("4k") -> "4K"
-      lower.contains("1440") || lower.contains("2k") -> "2K"
-      lower.contains("1080") -> "1080p"
+      lower.contains("2160") || lower.contains("4k") || lower.contains("uhd") -> "4K"
+      lower.contains("1440") || lower.contains("2k") || lower.contains("qhd") -> "2K"
+      lower.contains("1080") || lower.contains("fhd") -> "1080p"
       lower.contains("720") -> "720p"
       lower.contains("540") || lower.contains("576") -> "540p"
       lower.contains("480") -> "480p"
       lower.contains("360") -> "360p"
+      lower.contains("lowest") || Regex("(^|[^a-z])sd([^a-z]|$)").containsMatchIn(lower) -> "SD"
       else -> "HD"
     }
   }
@@ -141,63 +223,140 @@ object VideoQualitySelector {
     if (explicitFps != null) {
       return explicitFps.groupValues[1].toIntOrNull() ?: 0
     }
-    val tokenFps = Regex("(?:^|[_-])(60|90|120)(?:[_-]|$)").find(raw)
+    val tokenFps = Regex("(?:^|[_-])(50|60|90|120)(?:[_-]|$)").find(raw)
     if (tokenFps != null) {
       return tokenFps.groupValues[1].toIntOrNull() ?: 0
     }
     return 0
   }
 
-  fun normalizeCodecLabel(rawCodec: String, isByteVc1: Int = -1, hintText: String = ""): String {
-    val combined = "$rawCodec $hintText".lowercase()
+  fun normalizeCodecLabel(
+    rawCodec: String,
+    isByteVc1: Int = -1,
+    hintText: String = "",
+    isByteVc2: Int = -1,
+  ): String {
+    val rawLower = rawCodec.lowercase()
+    val combined = "$rawLower ${hintText.lowercase()}"
     return when {
-      isByteVc1 == 1 || combined.contains("bytevc1") || combined.contains("hevc") || combined.contains("h265") || combined.contains("h.265") -> "HEVC"
-      combined.contains("bytevc2") || combined.contains("av1") -> "AV1"
-      combined.contains("h264") || combined.contains("h.264") || combined.contains("avc") -> "H.264"
+      isByteVc2 == 1 ||
+        rawLower.contains("av1") ||
+        rawLower.contains("bytevc2") ||
+        combined.contains("bytevc2") ||
+        combined.contains("av01") -> "AV1"
+      isByteVc1 == 1 ||
+        rawLower.contains("bytevc1") ||
+        rawLower.contains("hevc") ||
+        rawLower.contains("h265") ||
+        rawLower.contains("h.265") ||
+        combined.contains("bytevc1") ||
+        combined.contains("hevc") ||
+        combined.contains("h265") ||
+        combined.contains("h.265") -> "HEVC"
+      rawLower.contains("h264") ||
+        rawLower.contains("h.264") ||
+        rawLower.contains("avc") ||
+        combined.contains("h264") ||
+        combined.contains("h.264") ||
+        combined.contains("avc") -> "H.264"
+      combined.contains("av1") -> "AV1"
       else -> ""
     }
   }
 
-  fun sortAndDedupe(options: List<VideoQualityOption>): List<VideoQualityOption> {
+  private fun codecCompatibilityRank(codec: String): Int =
+    when (codec.uppercase()) {
+      "H.264" -> 3
+      "HEVC" -> 2
+      "AV1" -> 0
+      else -> 1
+    }
+
+  fun sortAndDedupe(
+    options: List<VideoQualityOption>,
+    compatibilityChecker: (VideoQualityOption) -> Boolean = deviceCompatibilityChecker,
+  ): List<VideoQualityOption> {
     if (options.isEmpty()) return emptyList()
     val sorted =
       options
-        .filter { it.url.startsWith("http", ignoreCase = true) }
+        .filter { isDirectMp4StreamUrl(it.url) }
         .sortedWith(
           compareByDescending<VideoQualityOption> { it.shortSide }
             .thenByDescending { it.fps }
+            .thenByDescending { if (compatibilityChecker(it)) 1 else 0 }
+            .thenByDescending { if (!it.isHdr) 1 else 0 }
+            .thenByDescending { if (it.hasDetailedMetadata) 1 else 0 }
+            .thenByDescending { codecCompatibilityRank(it.codec) }
             .thenByDescending { it.bitrate }
             .thenByDescending { it.dataSizeBytes }
-            .thenByDescending { if (it.codec == "HEVC" || it.codec == "AV1") 1 else 0 }
         )
     val byBucket = linkedMapOf<String, VideoQualityOption>()
     val seenUrls = hashSetOf<String>()
     for (opt in sorted) {
       if (!seenUrls.add(opt.url)) continue
+      val hdrTag = if (opt.isHdr) "hdr" else "sdr"
       val bucketKey =
         if (opt.shortSide > 0) {
-          "${opt.shortSide}:${opt.fps}:${opt.codec}"
+          "${opt.shortSide}:${opt.fps}:${opt.codec}:$hdrTag"
         } else {
-          "${opt.resolutionLabel}:${opt.fps}:${opt.codec}"
+          "${opt.resolutionLabel}:${opt.fps}:${opt.codec}:$hdrTag"
         }
-      if (!byBucket.containsKey(bucketKey)) {
-        byBucket[bucketKey] = opt
+      val existing = byBucket[bucketKey]
+      if (existing == null) {
+        // Fold unlabelled directPlay fallback streams into an existing detailed stream at the same resolution & fps
+        val isUnlabelledFallback = opt.codec.isBlank() && opt.bitrate == 0L
+        val detailedSiblingKey =
+          if (isUnlabelledFallback) {
+            byBucket.keys.firstOrNull { key ->
+              val sibling = byBucket[key] ?: return@firstOrNull false
+              sibling.shortSide == opt.shortSide &&
+                (sibling.fps == opt.fps || opt.fps == 0) &&
+                (sibling.codec.isNotBlank() || sibling.bitrate > 0L)
+            }
+          } else {
+            null
+          }
+        if (detailedSiblingKey != null) {
+          val sibling = byBucket[detailedSiblingKey]!!
+          val mergedFallbacks = (sibling.fallbackUrls + opt.url + opt.fallbackUrls).distinct().filter { it != sibling.url }
+          byBucket[detailedSiblingKey] = sibling.copy(fallbackUrls = mergedFallbacks)
+        } else {
+          byBucket[bucketKey] = opt
+        }
+      } else {
+        val mergedFallbacks = (existing.fallbackUrls + opt.url + opt.fallbackUrls).distinct().filter { it != existing.url }
+        byBucket[bucketKey] = existing.copy(fallbackUrls = mergedFallbacks)
       }
     }
     return byBucket.values.toList()
   }
 
-  fun pickByPreset(options: List<VideoQualityOption>, preset: VideoQualityPreset): VideoQualityOption? {
+  fun pickByPreset(
+    options: List<VideoQualityOption>,
+    preset: VideoQualityPreset,
+    compatibilityChecker: (VideoQualityOption) -> Boolean = deviceCompatibilityChecker,
+  ): VideoQualityOption? {
     if (options.isEmpty()) return null
-    val sorted = sortAndDedupe(options)
+    val sorted = sortAndDedupe(options, compatibilityChecker)
     return when (preset) {
-      VideoQualityPreset.BEST_AVAILABLE -> sorted.firstOrNull()
+      VideoQualityPreset.BEST_AVAILABLE ->
+        sorted.firstOrNull { compatibilityChecker(it) } ?: sorted.firstOrNull()
       VideoQualityPreset.HD_1080P ->
-        sorted.firstOrNull { it.shortSide in 1..1080 } ?: sorted.lastOrNull()
+        sorted.firstOrNull { it.shortSide in 1..1150 && compatibilityChecker(it) }
+          ?: sorted.firstOrNull { it.shortSide in 1..1150 }
+          ?: sorted.firstOrNull { compatibilityChecker(it) }
+          ?: sorted.lastOrNull()
       VideoQualityPreset.HD_720P ->
-        sorted.firstOrNull { it.shortSide in 1..720 } ?: sorted.lastOrNull()
+        sorted.firstOrNull { it.shortSide in 1..780 && compatibilityChecker(it) }
+          ?: sorted.firstOrNull { it.shortSide in 1..780 }
+          ?: sorted.firstOrNull { compatibilityChecker(it) }
+          ?: sorted.lastOrNull()
       VideoQualityPreset.SD_DATA_SAVER ->
-        sorted.lastOrNull { it.shortSide >= 480 } ?: sorted.lastOrNull()
+        sorted.lastOrNull { it.shortSide in 480..576 && compatibilityChecker(it) }
+          ?: sorted.lastOrNull { it.shortSide in 480..576 }
+          ?: sorted.lastOrNull { it.shortSide in 1..576 && compatibilityChecker(it) }
+          ?: sorted.lastOrNull { it.shortSide in 1..576 }
+          ?: sorted.lastOrNull()
     }
   }
 
@@ -207,11 +366,12 @@ object VideoQualitySelector {
     targetFps: Int,
     targetCodec: String,
     preset: VideoQualityPreset = VideoQualityPreset.BEST_AVAILABLE,
+    compatibilityChecker: (VideoQualityOption) -> Boolean = deviceCompatibilityChecker,
   ): VideoQualityOption? {
     if (options.isEmpty()) return null
-    val sorted = sortAndDedupe(options)
+    val sorted = sortAndDedupe(options, compatibilityChecker)
     if (targetHeight <= 0 && targetFps <= 0 && targetCodec.isBlank()) {
-      return pickByPreset(sorted, preset)
+      return pickByPreset(sorted, preset, compatibilityChecker)
     }
     sorted.firstOrNull {
       (targetHeight <= 0 || it.shortSide == targetHeight) &&
@@ -221,13 +381,20 @@ object VideoQualitySelector {
 
     sorted.firstOrNull {
       (targetHeight <= 0 || it.shortSide == targetHeight) &&
+        (targetFps <= 0 || it.fps == targetFps) &&
+        compatibilityChecker(it)
+    }?.let { return it }
+
+    sorted.firstOrNull {
+      (targetHeight <= 0 || it.shortSide == targetHeight) &&
         (targetFps <= 0 || it.fps == targetFps)
     }?.let { return it }
 
     if (targetHeight > 0) {
+      sorted.firstOrNull { it.shortSide in 1..targetHeight && compatibilityChecker(it) }?.let { return it }
       sorted.firstOrNull { it.shortSide in 1..targetHeight }?.let { return it }
     }
-    return pickByPreset(sorted, preset)
+    return pickByPreset(sorted, preset, compatibilityChecker)
   }
 }
 

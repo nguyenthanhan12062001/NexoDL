@@ -111,8 +111,11 @@ import com.example.extractor.VideoQualitySelector
 import com.example.ui.ScannerUiState
 import com.example.ui.components.NexoEmptyState
 import com.example.ui.components.StatusPillBadge
+import com.example.ui.components.accentColor
 import com.example.ui.components.formatCompactCount
 import com.example.ui.components.formatDurationSec
+import com.example.ui.components.formatEffectiveSizeText
+import com.example.ui.components.formatFileBytes
 import com.example.ui.components.localizedShortLabel
 import com.example.ui.components.qualityAccentColor
 import com.example.ui.theme.NexoSpacing
@@ -539,6 +542,8 @@ fun ScannerScreen(
                 SelectionToolbar(
                   viewMode = viewMode,
                   selectedCount = state.selectedIds.size,
+                  defaultQualityPreset = defaultQualityPreset,
+                  onOpenBatchQualitySheet = onOpenBatchQualitySheet,
                   onSelectAll = {
                     haptic.performHapticFeedback(HapticFeedbackType.TextHandleMove)
                     onSelectAll()
@@ -603,6 +608,8 @@ fun ScannerScreen(
                 SelectionToolbar(
                   viewMode = viewMode,
                   selectedCount = state.selectedIds.size,
+                  defaultQualityPreset = defaultQualityPreset,
+                  onOpenBatchQualitySheet = onOpenBatchQualitySheet,
                   onSelectAll = {
                     haptic.performHapticFeedback(HapticFeedbackType.TextHandleMove)
                     onSelectAll()
@@ -656,6 +663,21 @@ fun ScannerScreen(
     ) {
       val selectedVideos = state.videos.filter { state.selectedIds.contains(it.externalId) }
       val singleVideo = selectedVideos.singleOrNull()?.takeIf { it.mediaType == MediaType.VIDEO }
+      val totalEstimatedBytes =
+        remember(selectedVideos, state.selectedQualityByPostId, defaultQualityPreset) {
+          var sum = 0L
+          selectedVideos.forEach { post ->
+            if (post.mediaType == MediaType.VIDEO) {
+              val opt =
+                state.selectedQualityByPostId[post.externalId]
+                  ?: VideoQualitySelector.pickByPreset(post.qualityOptions, defaultQualityPreset)
+              if (opt != null) {
+                sum += opt.effectiveSizeBytes(post.durationSec).first
+              }
+            }
+          }
+          sum
+        }
       val qualitySummaryText =
         if (singleVideo != null) {
           val resolved =
@@ -695,17 +717,27 @@ fun ScannerScreen(
               Icon(
                 imageVector = Icons.Rounded.HighQuality,
                 contentDescription = stringResource(R.string.quality_sheet_title),
-                tint = colors.primaryGlow,
+                tint = defaultQualityPreset.accentColor(),
                 modifier = Modifier.size(18.dp),
               )
-              Text(
-                text = qualitySummaryText,
-                style = MaterialTheme.typography.labelMedium,
-                fontWeight = FontWeight.SemiBold,
-                color = colors.textPrimary,
-                maxLines = 1,
-                overflow = TextOverflow.Ellipsis,
-              )
+              Column(verticalArrangement = Arrangement.Center) {
+                Text(
+                  text = qualitySummaryText,
+                  style = MaterialTheme.typography.labelMedium,
+                  fontWeight = FontWeight.SemiBold,
+                  color = colors.textPrimary,
+                  maxLines = 1,
+                  overflow = TextOverflow.Ellipsis,
+                )
+                if (totalEstimatedBytes > 0L) {
+                  Text(
+                    text = stringResource(R.string.quality_est_size_prefix, formatFileBytes(totalEstimatedBytes)),
+                    style = MaterialTheme.typography.labelSmall,
+                    color = colors.infoCyan,
+                    maxLines = 1,
+                  )
+                }
+              }
             }
           }
         }
@@ -859,6 +891,8 @@ private fun ProfileSummaryCard(
 private fun SelectionToolbar(
   viewMode: ViewLayoutMode,
   selectedCount: Int,
+  defaultQualityPreset: VideoQualityPreset = VideoQualityPreset.BEST_AVAILABLE,
+  onOpenBatchQualitySheet: () -> Unit = {},
   onSelectAll: () -> Unit,
   onClearSelection: () -> Unit,
   onSkipDownloaded: () -> Unit,
@@ -866,6 +900,7 @@ private fun SelectionToolbar(
   onCycleViewMode: () -> Unit,
 ) {
   val colors = NexoTheme.colors
+  val presetAccent = defaultQualityPreset.accentColor()
   Row(
     modifier = Modifier.fillMaxWidth().padding(vertical = 4.dp),
     verticalAlignment = Alignment.CenterVertically,
@@ -885,6 +920,38 @@ private fun SelectionToolbar(
           modifier = Modifier.testTag("chip_clear_selection"),
         )
       }
+      FilterChip(
+        selected = true,
+        onClick = onOpenBatchQualitySheet,
+        label = {
+          Text(
+            text = "${defaultQualityPreset.localizedShortLabel()} ▾",
+            style = MaterialTheme.typography.labelSmall,
+            fontWeight = FontWeight.SemiBold,
+          )
+        },
+        leadingIcon = {
+          Icon(
+            imageVector = Icons.Rounded.HighQuality,
+            contentDescription = stringResource(R.string.quality_preset_title),
+            tint = presetAccent,
+            modifier = Modifier.size(16.dp),
+          )
+        },
+        colors =
+          FilterChipDefaults.filterChipColors(
+            selectedContainerColor = presetAccent.copy(alpha = 0.16f),
+            selectedLabelColor = colors.textPrimary,
+          ),
+        border =
+          FilterChipDefaults.filterChipBorder(
+            enabled = true,
+            selected = true,
+            selectedBorderColor = presetAccent.copy(alpha = 0.55f),
+            borderColor = colors.borderSubtle,
+          ),
+        modifier = Modifier.testTag("toolbar_quality_preset_btn"),
+      )
       FilterChip(
         selected = false,
         onClick = onSelectAll,
@@ -989,7 +1056,7 @@ private fun VideoGridCard(
             qualityOption?.isUltraHd == true -> colors.warningAmber
             qualityOption?.is2kOrHigher == true || qualityOption?.isHighFps == true -> colors.infoCyan
             isCustomQuality -> colors.primary
-            else -> Color.Black.copy(alpha = 0.68f)
+            else -> Color.Black.copy(alpha = 0.72f)
           }
         val textColor =
           if (qualityOption?.isUltraHd == true || qualityOption?.is2kOrHigher == true || qualityOption?.isHighFps == true) {
@@ -1001,21 +1068,38 @@ private fun VideoGridCard(
           onClick = onOpenQuality,
           shape = RoundedCornerShape(8.dp),
           color = badgeColor,
-          border = BorderStroke(1.dp, Color.White.copy(alpha = 0.3f)),
+          border =
+            BorderStroke(
+              width = if (isCustomQuality) 1.5.dp else 1.dp,
+              color = if (isCustomQuality) colors.primaryGlow else Color.White.copy(alpha = 0.35f),
+            ),
           modifier =
             Modifier
               .align(Alignment.TopStart)
               .padding(6.dp)
               .testTag("video_quality_btn_${post.externalId}"),
         ) {
-          Text(
-            text = "$badgeText ▾",
-            style = MaterialTheme.typography.labelSmall,
-            fontWeight = FontWeight.Bold,
-            color = textColor,
-            maxLines = 1,
+          Row(
             modifier = Modifier.padding(horizontal = if (compact) 5.dp else 7.dp, vertical = 3.dp),
-          )
+            verticalAlignment = Alignment.CenterVertically,
+            horizontalArrangement = Arrangement.spacedBy(3.dp),
+          ) {
+            if (isCustomQuality) {
+              Icon(
+                imageVector = Icons.Rounded.Tune,
+                contentDescription = null,
+                tint = textColor,
+                modifier = Modifier.size(11.dp),
+              )
+            }
+            Text(
+              text = "$badgeText ▾",
+              style = MaterialTheme.typography.labelSmall,
+              fontWeight = FontWeight.Bold,
+              color = textColor,
+              maxLines = 1,
+            )
+          }
         }
       }
 
@@ -1144,12 +1228,34 @@ private fun VideoListRow(
               border = BorderStroke(1.dp, tint.copy(alpha = 0.45f)),
               modifier = Modifier.testTag("video_quality_btn_${post.externalId}"),
             ) {
-              Text(
-                text = "$badgeText ▾",
-                style = MaterialTheme.typography.labelSmall,
-                fontWeight = FontWeight.Bold,
-                color = tint,
+              Row(
                 modifier = Modifier.padding(horizontal = 8.dp, vertical = 3.dp),
+                verticalAlignment = Alignment.CenterVertically,
+                horizontalArrangement = Arrangement.spacedBy(3.dp),
+              ) {
+                if (isCustomQuality) {
+                  Icon(
+                    imageVector = Icons.Rounded.Tune,
+                    contentDescription = null,
+                    tint = tint,
+                    modifier = Modifier.size(11.dp),
+                  )
+                }
+                Text(
+                  text = "$badgeText ▾",
+                  style = MaterialTheme.typography.labelSmall,
+                  fontWeight = FontWeight.Bold,
+                  color = tint,
+                )
+              }
+            }
+            val sizeText = formatEffectiveSizeText(qualityOption, post.durationSec)
+            if (!sizeText.isNullOrBlank()) {
+              Text(
+                text = sizeText,
+                style = MaterialTheme.typography.labelSmall,
+                color = colors.textSecondary,
+                maxLines = 1,
               )
             }
           }

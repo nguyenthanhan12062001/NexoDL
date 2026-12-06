@@ -146,23 +146,14 @@ fun ChannelRulesSheet(
       }
 
       Text(stringResource(R.string.quality_preset_title), style = MaterialTheme.typography.labelLarge, color = colors.textSecondary)
-      FlowRow(
-        horizontalArrangement = Arrangement.spacedBy(8.dp),
-        verticalArrangement = Arrangement.spacedBy(6.dp),
-      ) {
-        VideoQualityPreset.entries.forEach { preset ->
-          FilterChip(
-            selected = qualityPreset == preset,
-            onClick = {
-              qualityPreset = preset
-              preferHd = preset != VideoQualityPreset.SD_DATA_SAVER
-            },
-            label = { Text(preset.localizedLabel(), style = MaterialTheme.typography.labelSmall) },
-            colors = FilterChipDefaults.filterChipColors(selectedContainerColor = colors.primary),
-            modifier = Modifier.testTag("rules_quality_${preset.code}"),
-          )
-        }
-      }
+      QualityPresetCardsGrid(
+        selectedPreset = qualityPreset,
+        onSelectPreset = { preset ->
+          qualityPreset = preset
+          preferHd = preset != VideoQualityPreset.SD_DATA_SAVER
+        },
+        testTagPrefix = "rules_quality",
+      )
 
       OutlinedTextField(
         value = minDurText,
@@ -340,20 +331,11 @@ fun AdvancedSettingsSheet(
         }
 
         Text(stringResource(R.string.quality_preset_title), style = MaterialTheme.typography.labelLarge, color = colors.textSecondary)
-        FlowRow(
-          horizontalArrangement = Arrangement.spacedBy(8.dp),
-          verticalArrangement = Arrangement.spacedBy(6.dp),
-        ) {
-          VideoQualityPreset.entries.forEach { preset ->
-            FilterChip(
-              selected = prefs.qualityPreset == preset,
-              onClick = { onQualityPresetChange(preset) },
-              label = { Text(preset.localizedLabel(), style = MaterialTheme.typography.labelSmall) },
-              colors = FilterChipDefaults.filterChipColors(selectedContainerColor = colors.primary),
-              modifier = Modifier.testTag("settings_quality_${preset.code}"),
-            )
-          }
-        }
+        QualityPresetCardsGrid(
+          selectedPreset = prefs.qualityPreset,
+          onSelectPreset = onQualityPresetChange,
+          testTagPrefix = "settings_quality",
+        )
 
         Row(
           modifier = Modifier.fillMaxWidth(),

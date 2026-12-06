@@ -46,6 +46,8 @@ class NexoDlApp : Application(), ImageLoaderFactory {
 
   override fun onCreate() {
     super.onCreate()
+    com.example.extractor.VideoQualitySelector.deviceCompatibilityChecker =
+      com.example.extractor.DeviceCodecSupport::isSupported
     val cookieStore = java.util.concurrent.ConcurrentHashMap<String, MutableList<okhttp3.Cookie>>()
     val cookieJar =
       object : okhttp3.CookieJar {

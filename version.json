@@ -5,12 +5,12 @@
   "activeChannel": "stable",
   "minimumSupportedVersionCode": 1,
   "stable": {
-    "versionName": "1.0.11",
-    "versionCode": 13,
-    "tag": "v1.0.11",
+    "versionName": "1.0.12",
+    "versionCode": 14,
+    "tag": "v1.0.12",
     "releaseDate": "2026-12-06",
     "status": "draft",
-    "releaseNotes": "Added Rust core library and JNI bridge architecture with GitHub Actions automated .so compilation workflow."
+    "releaseNotes": "Optimized video quality classification and picker UX, fixed 4K black-screen playback/download issues via hardware codec filtering and SurfaceView rendering, and eliminated thumbnail MediaMetadataRetriever errors."
   },
   "beta": {
     "versionName": "1.1.0-beta.1",
@@ -22,13 +22,29 @@
   },
   "versionHistory": [
     {
+      "versionName": "1.0.12",
+      "versionCode": 14,
+      "channel": "stable",
+      "tag": "v1.0.12",
+      "releaseDate": "2026-12-06",
+      "status": "draft",
+      "releaseNotes": [
+        "Optimized video quality classification, preset selection, and download quality picker UX",
+        "Added device MediaCodec capability checks, direct MP4 filtering, Range-resume metadata validation, and MP4 video-track verification for 4K downloads",
+        "Switched in-app video player to hardware SurfaceView with decode watchdog and external player fallback",
+        "Validated video tracks and decoder support before thumbnail extraction to prevent MediaMetadataRetriever errors"
+      ]
+    },
+    {
       "versionName": "1.0.11",
       "versionCode": 13,
       "channel": "stable",
       "tag": "v1.0.11",
       "releaseDate": "2026-12-06",
       "status": "draft",
-      "releaseNotes": []
+      "releaseNotes": [
+        "Added Rust core library and JNI bridge architecture with GitHub Actions automated .so compilation workflow"
+      ]
     },
     {
       "versionName": "1.0.10",

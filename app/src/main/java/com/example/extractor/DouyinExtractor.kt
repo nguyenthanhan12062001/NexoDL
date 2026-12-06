@@ -353,15 +353,20 @@ class DouyinExtractor(
     if (bitRateArr != null) {
       for (i in 0 until bitRateArr.length()) {
         val br = bitRateArr.optJSONObject(i) ?: continue
+        val formatStr = br.optString("format", br.optString("Format", ""))
         val rate = br.optLong("bit_rate", br.optLong("bitRate", 0L))
         val playAddr = br.optJSONObject("play_addr") ?: br.optJSONObject("playAddr")
-        val urls = allUrlsFromUrlHolder(playAddr).map { normalizeWatermarkFreeUrl(it) }
+        val urls =
+          allUrlsFromUrlHolder(playAddr)
+            .map { normalizeWatermarkFreeUrl(it) }
+            .filter { VideoQualitySelector.isDirectMp4StreamUrl(it, formatStr) }
         if (urls.isEmpty()) continue
 
         val w = playAddr?.optInt("width", 0)?.takeIf { it > 0 } ?: playAddr?.optInt("Width", 0)?.takeIf { it > 0 } ?: defaultWidth
         val h = playAddr?.optInt("height", 0)?.takeIf { it > 0 } ?: playAddr?.optInt("Height", 0)?.takeIf { it > 0 } ?: defaultHeight
         val gearName = br.optString("gear_name", br.optString("GearName", ""))
         val urlKey = playAddr?.optString("url_key", playAddr.optString("UrlKey", "")).orEmpty()
+        val videoExtra = br.optString("video_extra", br.optString("VideoExtra", ""))
         val fps =
           br.optInt("FPS", 0).takeIf { it > 0 }
             ?: br.optInt("fps", 0).takeIf { it > 0 }
@@ -373,8 +378,19 @@ class DouyinExtractor(
           VideoQualitySelector.normalizeCodecLabel(
             rawCodec = br.optString("codec_type", br.optString("CodecType", "")),
             isByteVc1 = br.optInt("is_bytevc1", br.optInt("isByteVc1", -1)),
-            hintText = "$gearName $urlKey",
+            hintText = "$gearName $urlKey $videoExtra",
+            isByteVc2 = br.optInt("is_bytevc2", br.optInt("isByteVc2", -1)),
           )
+        val hdrType = br.optInt("HDRType", br.optInt("hdr_type", 0))
+        val hdrBit = br.optInt("HDRBit", br.optInt("hdr_bit", 0))
+        val isHdr =
+          hdrType > 0 ||
+            hdrBit >= 10 ||
+            gearName.contains("hdr", ignoreCase = true) ||
+            urlKey.contains("hdr", ignoreCase = true) ||
+            videoExtra.contains("\"hdr_type\":1", ignoreCase = true) ||
+            videoExtra.contains("\"hdr_bit\":\"10", ignoreCase = true) ||
+            videoExtra.contains("\"hdr_bit\":10", ignoreCase = true)
         val resLabel = VideoQualitySelector.resolveResolutionLabel(w, h, "$gearName $urlKey $defaultRatio")
         rawQualities.add(
           VideoQualityOption(
@@ -390,6 +406,7 @@ class DouyinExtractor(
             url = urls.first(),
             fallbackUrls = urls.drop(1),
             hasDetailedMetadata = w > 0 || h > 0 || fps > 0 || rate > 0L,
+            isHdr = isHdr,
           )
         )
       }

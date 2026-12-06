@@ -45,7 +45,6 @@ import androidx.compose.material3.OutlinedButton
 import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
-import androidx.compose.runtime.DisposableEffect
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.key
@@ -96,28 +95,31 @@ fun CaptchaVerificationDialog(
   var detectedVideos by remember(safeInitialUrl) { mutableIntStateOf(0) }
   var isAutoScrolling by remember(safeInitialUrl) { mutableStateOf(false) }
   var scrollReachedEnd by remember(safeInitialUrl) { mutableStateOf(false) }
+  val destroyedWebViews = remember { java.util.Collections.newSetFromMap(java.util.WeakHashMap<WebView, Boolean>()) }
 
-  DisposableEffect(safeInitialUrl, webViewNonce) {
-    onDispose {
-      val wv = webViewRef
-      webViewRef = null
-      if (wv != null) {
-        runCatching {
-          wv.stopLoading()
-          wv.onPause()
-          (wv.parent as? ViewGroup)?.removeView(wv)
-          wv.removeAllViews()
-          wv.destroy()
-        }
+  fun destroyWebViewSafely(wv: WebView?, rendererAlive: Boolean) {
+    if (wv == null || !destroyedWebViews.add(wv)) return
+    runCatching {
+      wv.stopLoading()
+      wv.webChromeClient = null
+      wv.webViewClient = WebViewClient()
+      if (rendererAlive) {
+        wv.loadUrl("about:blank")
+        wv.clearHistory()
       }
+      wv.onPause()
+      (wv.parent as? ViewGroup)?.removeView(wv)
+      wv.removeAllViews()
+      wv.destroy()
     }
   }
 
-  LaunchedEffect(webViewRef, safeInitialUrl, webError) {
-    if (webError != null) return@LaunchedEffect
+  LaunchedEffect(webViewRef, safeInitialUrl, webError, isAutoScrolling) {
+    if (webError != null || isAutoScrolling) return@LaunchedEffect
     while (true) {
-      delay(1000L)
+      delay(2000L)
       val wv = webViewRef ?: continue
+      if (destroyedWebViews.contains(wv) || !wv.isAttachedToWindow) continue
       runCatching {
         wv.evaluateJavascript("window.__nexoCountDetected ? window.__nexoCountDetected() : 0") { raw ->
           val parsed = raw?.trim()?.toIntOrNull() ?: 0
@@ -135,35 +137,36 @@ fun CaptchaVerificationDialog(
     var lastCount = detectedVideos
     while (isAutoScrolling) {
       val wv = webViewRef ?: break
+      if (destroyedWebViews.contains(wv) || !wv.isAttachedToWindow) break
       runCatching {
         wv.evaluateJavascript("window.__nexoAutoScrollStep ? window.__nexoAutoScrollStep() : '{}'") { raw ->
-        val decoded =
-          if (!raw.isNullOrBlank() && raw != "null") {
-            runCatching { JSONTokener(raw).nextValue() as? String }.getOrNull().orEmpty()
-          } else {
-            ""
-          }
-        if (decoded.isNotBlank()) {
-          runCatching {
-            val obj = JSONObject(decoded)
-            val count = obj.optInt("count", detectedVideos)
-            val atBottom = obj.optBoolean("atBottom", false)
-            detectedVideos = count
-            if (count > lastCount) {
-              lastCount = count
-              stagnantAtBottom = 0
-              scrollReachedEnd = false
-            } else if (atBottom) {
-              stagnantAtBottom++
-              if (stagnantAtBottom >= 3) {
-                isAutoScrolling = false
-                scrollReachedEnd = true
-              }
+          val decoded =
+            if (!raw.isNullOrBlank() && raw != "null") {
+              runCatching { JSONTokener(raw).nextValue() as? String }.getOrNull().orEmpty()
             } else {
-              stagnantAtBottom = 0
+              ""
+            }
+          if (decoded.isNotBlank()) {
+            runCatching {
+              val obj = JSONObject(decoded)
+              val count = obj.optInt("count", detectedVideos)
+              val atBottom = obj.optBoolean("atBottom", false)
+              detectedVideos = count
+              if (count > lastCount) {
+                lastCount = count
+                stagnantAtBottom = 0
+                scrollReachedEnd = false
+              } else if (atBottom) {
+                stagnantAtBottom++
+                if (stagnantAtBottom >= 3) {
+                  isAutoScrolling = false
+                  scrollReachedEnd = true
+                }
+              } else {
+                stagnantAtBottom = 0
+              }
             }
           }
-        }
         }
       }
       delay(1300L)
@@ -206,11 +209,13 @@ fun CaptchaVerificationDialog(
             IconButton(
               onClick = {
                 webError = null
+                autoRecoverAttempts = 0
                 isAutoScrolling = false
-                if (webViewRef == null) {
+                val wv = webViewRef
+                if (wv == null || destroyedWebViews.contains(wv)) {
                   webViewNonce++
                 } else {
-                  webViewRef?.loadUrl(currentUrl)
+                  wv.loadUrl(currentUrl)
                 }
               },
             ) {
@@ -264,6 +269,9 @@ fun CaptchaVerificationDialog(
                 factory = { ctx ->
                   WebView(ctx).apply {
                     webViewRef = this
+                    if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.O) {
+                      setRendererPriorityPolicy(WebView.RENDERER_PRIORITY_IMPORTANT, false)
+                    }
                     CookieManager.getInstance().setAcceptCookie(true)
                     CookieManager.getInstance().setAcceptThirdPartyCookies(this, true)
                     settings.javaScriptEnabled = true
@@ -275,7 +283,11 @@ fun CaptchaVerificationDialog(
                     settings.builtInZoomControls = true
                     settings.displayZoomControls = false
                     settings.setSupportMultipleWindows(false)
-                    settings.javaScriptCanOpenWindowsAutomatically = true
+                    settings.javaScriptCanOpenWindowsAutomatically = false
+                    settings.setGeolocationEnabled(false)
+                    if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.M) {
+                      settings.offscreenPreRaster = false
+                    }
                     settings.layoutAlgorithm = WebSettings.LayoutAlgorithm.TEXT_AUTOSIZING
                     settings.mixedContentMode = WebSettings.MIXED_CONTENT_COMPATIBILITY_MODE
                     settings.userAgentString = TikTokExtractor.USER_AGENT
@@ -308,21 +320,25 @@ fun CaptchaVerificationDialog(
                         }
 
                         override fun onPageStarted(view: WebView?, url: String?, favicon: Bitmap?) {
-                          view?.evaluateJavascript(INSTALL_EXTRACTOR_JS, null)
+                          if (view != null && !destroyedWebViews.contains(view)) {
+                            view.evaluateJavascript(INSTALL_EXTRACTOR_JS, null)
+                          }
                         }
 
                         override fun onPageFinished(view: WebView?, url: String?) {
                           if (!url.isNullOrBlank() && (url.startsWith("http://") || url.startsWith("https://"))) {
                             currentUrl = url
-                            CookieManager.getInstance().flush()
+                            runCatching { CookieManager.getInstance().flush() }
                           }
-                          view?.evaluateJavascript(INSTALL_EXTRACTOR_JS, null)
-                          view?.evaluateJavascript(FIT_VIEWPORT_JS, null)
-                          view?.postDelayed({
-                            if (view.isAttachedToWindow) {
-                              view.evaluateJavascript(FIT_VIEWPORT_JS, null)
-                            }
-                          }, 800L)
+                          if (view != null && !destroyedWebViews.contains(view)) {
+                            view.evaluateJavascript(INSTALL_EXTRACTOR_JS, null)
+                            view.evaluateJavascript(FIT_VIEWPORT_JS, null)
+                            view.postDelayed({
+                              if (view.isAttachedToWindow && !destroyedWebViews.contains(view)) {
+                                view.evaluateJavascript(FIT_VIEWPORT_JS, null)
+                              }
+                            }, 800L)
+                          }
                         }
 
                         override fun onReceivedError(
@@ -341,14 +357,11 @@ fun CaptchaVerificationDialog(
                         ): Boolean {
                           isAutoScrolling = false
                           val dead = view ?: webViewRef
-                          if (webViewRef == dead) {
+                          if (webViewRef === dead) {
                             webViewRef = null
                           }
-                          runCatching {
-                            (dead?.parent as? ViewGroup)?.removeView(dead)
-                            dead?.destroy()
-                          }
-                          if (autoRecoverAttempts < 1) {
+                          destroyWebViewSafely(dead, rendererAlive = false)
+                          if (autoRecoverAttempts < 2) {
                             autoRecoverAttempts++
                             webError = null
                             webViewNonce++
@@ -360,6 +373,12 @@ fun CaptchaVerificationDialog(
                       }
                     loadUrl(safeInitialUrl)
                   }
+                },
+                onRelease = { wv ->
+                  if (webViewRef === wv) {
+                    webViewRef = null
+                  }
+                  destroyWebViewSafely(wv, rendererAlive = true)
                 },
                 modifier = Modifier.fillMaxSize(),
               )
@@ -392,6 +411,7 @@ fun CaptchaVerificationDialog(
                 OutlinedButton(
                   onClick = {
                     webError = null
+                    autoRecoverAttempts = 0
                     isAutoScrolling = false
                     webViewNonce++
                   },
@@ -451,7 +471,7 @@ fun CaptchaVerificationDialog(
           onClick = {
             isAutoScrolling = false
             val wv = webViewRef
-            if (wv == null) {
+            if (wv == null || destroyedWebViews.contains(wv)) {
               onVerified(currentUrl, "")
             } else {
               wv.evaluateJavascript("window.__nexoExtractPageData ? window.__nexoExtractPageData() : ''") { raw ->
@@ -596,17 +616,36 @@ private val INSTALL_EXTRACTOR_JS =
       } catch (e) {}
     }
 
+    function throttleBackgroundVideos() {
+      try {
+        var vids = document.querySelectorAll('video');
+        for (var i = 0; i < vids.length; i++) {
+          var v = vids[i];
+          if (v.closest && v.closest('#tiktok-verify-ele, .captcha_verify_container, [class*="captcha_verify"], #captcha_container')) {
+            continue;
+          }
+          if (v.preload !== 'none') v.preload = 'none';
+          if (v.autoplay) v.autoplay = false;
+          if (!v.paused) v.pause();
+        }
+      } catch (e) {}
+    }
+
     function walkRenderData(node, depth) {
-      if (!node || typeof node !== 'object' || depth > 5) return;
+      if (!node || typeof node !== 'object' || depth > 4) return;
       captureProfileCandidate(node);
-      captureAwemeObject(node);
+      if (node.id || node.aweme_id || node.awemeId) {
+        captureAwemeObject(node);
+        if (node.video || node.images || node.imagePost) return;
+      }
       if (Array.isArray(node.awemeList)) ingestJson({ awemeList: node.awemeList }, '');
       if (Array.isArray(node.aweme_list)) ingestJson({ aweme_list: node.aweme_list }, '');
       if (node.awemeDetail) captureAwemeObject(node.awemeDetail);
       if (node.aweme_detail) captureAwemeObject(node.aweme_detail);
       if (node.post && Array.isArray(node.post.data)) ingestJson({ aweme_list: node.post.data }, '');
       var keys = Object.keys(node);
-      for (var i = 0; i < keys.length; i++) {
+      var limit = Math.min(keys.length, 80);
+      for (var i = 0; i < limit; i++) {
         var child = node[keys[i]];
         if (child && typeof child === 'object') {
           walkRenderData(child, depth + 1);
@@ -654,9 +693,11 @@ private val INSTALL_EXTRACTOR_JS =
     } catch (e) {}
 
     function seedFromScriptTags() {
+      throttleBackgroundVideos();
       try {
         var uniEl = document.getElementById('__UNIVERSAL_DATA_FOR_REHYDRATION__');
-        if (uniEl && uniEl.textContent) {
+        if (uniEl && uniEl.textContent && uniEl.textContent.length !== window.__nexoSeededUniLen) {
+          window.__nexoSeededUniLen = uniEl.textContent.length;
           var uni = JSON.parse(uniEl.textContent);
           var scope = uni && uni.__DEFAULT_SCOPE__;
           if (scope && scope['webapp.user-detail']) {
@@ -674,7 +715,8 @@ private val INSTALL_EXTRACTOR_JS =
       } catch (e) {}
       try {
         var sigiEl = document.getElementById('SIGI_STATE');
-        if (sigiEl && sigiEl.textContent) {
+        if (sigiEl && sigiEl.textContent && sigiEl.textContent.length !== window.__nexoSeededSigiLen) {
+          window.__nexoSeededSigiLen = sigiEl.textContent.length;
           var sigi = JSON.parse(sigiEl.textContent);
           if (sigi && sigi.ItemModule) {
             Object.keys(sigi.ItemModule).forEach(function(k) {
@@ -685,7 +727,8 @@ private val INSTALL_EXTRACTOR_JS =
       } catch (e) {}
       try {
         var renderEl = document.getElementById('RENDER_DATA');
-        if (renderEl && renderEl.textContent) {
+        if (renderEl && renderEl.textContent && renderEl.textContent.length !== window.__nexoSeededRenderLen) {
+          window.__nexoSeededRenderLen = renderEl.textContent.length;
           var rawText = renderEl.textContent.trim();
           var decoded = rawText.charAt(0) === '%' ? decodeURIComponent(rawText) : rawText;
           var renderJson = JSON.parse(decoded);
@@ -837,13 +880,16 @@ private val FIT_VIEWPORT_JS =
         meta.name = 'viewport';
         (document.head || document.documentElement).appendChild(meta);
       }
+      var targetContent = null;
       if (hasCaptcha) {
-        meta.setAttribute('content', 'width=device-width, initial-scale=1.0, maximum-scale=3.0, user-scalable=yes');
+        targetContent = 'width=device-width, initial-scale=1.0, maximum-scale=3.0, user-scalable=yes';
       } else {
-        var docW = Math.max(960, Math.min(1200, document.documentElement ? (document.documentElement.scrollWidth || 980) : 980));
-        var scale = Math.max(0.28, Math.min(1.0, baseW / docW)).toFixed(3);
-        meta.setAttribute('content', 'width=' + docW + ', initial-scale=' + scale + ', minimum-scale=0.25, maximum-scale=3.0, user-scalable=yes');
-        window.scrollTo(0, window.scrollY || 0);
+        var docW = Math.max(820, Math.min(960, document.documentElement ? (document.documentElement.scrollWidth || 900) : 900));
+        var scale = Math.max(0.32, Math.min(1.0, baseW / docW)).toFixed(3);
+        targetContent = 'width=' + docW + ', initial-scale=' + scale + ', minimum-scale=0.30, maximum-scale=3.0, user-scalable=yes';
+      }
+      if (targetContent && meta.getAttribute('content') !== targetContent) {
+        meta.setAttribute('content', targetContent);
       }
     } catch (e) {}
   })();

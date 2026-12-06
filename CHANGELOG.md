@@ -2,33 +2,44 @@
 
 Official production releases. Beta releases are tracked separately in `CHANGELOG-BETA.md`.
 
+## [1.0.12] (versionCode 14) - 2026-12-06
+- **Channel:** `stable` | **Tag:** `v1.0.12` | **Status:** `draft`
+- Optimized video quality classification, preset selection, and download quality picker UX
+- Added device MediaCodec capability checks, direct MP4 filtering, Range-resume metadata validation, and MP4 video-track verification for 4K downloads
+- Switched in-app video player to hardware SurfaceView with decode watchdog and external player fallback
+- Validated video tracks and decoder support before thumbnail extraction to prevent MediaMetadataRetriever errors
+
+## [1.0.11] (versionCode 13) - 2026-12-06
+- **Channel:** `stable` | **Tag:** `v1.0.11` | **Status:** `draft`
+- Added Rust core library and JNI bridge architecture with GitHub Actions automated .so compilation workflow
+
 ## [1.0.10] (versionCode 12) - 2026-12-05
 - **Channel:** `stable` | **Tag:** `v1.0.10` | **Status:** `draft`
 - Integrated high-performance Rust core library via JNI bridge for efficient string and regex processing
-- Added GitHub Actions workflow to automatically cross-compile native `.so` libraries for Android ABIs and sync them back to repository
+- Added GitHub Actions workflow to automatically cross-compile native .so libraries for Android ABIs and sync them back to repository
 
 ## [1.0.9] (versionCode 11) - 2026-12-05
 - **Channel:** `stable` | **Tag:** `v1.0.9` | **Status:** `draft`
-- Added unknown app install permission (`REQUEST_INSTALL_PACKAGES`) for seamless in-app updates
-- Implemented automatic APK installation upon download completion (`DownloadManager.ACTION_DOWNLOAD_COMPLETE`) so users only need to press Install
+- Added unknown app install permission (REQUEST_INSTALL_PACKAGES) for seamless in-app updates
+- Implemented automatic APK installation upon download completion so users only need to press Install
 
 ## [1.0.8] (versionCode 10) - 2026-12-05
 - **Channel:** `stable` | **Tag:** `v1.0.8` | **Status:** `draft`
-- Optimized vertical swipe distance threshold (`snapPositionalThreshold = 0.15f`) in video player for effortless gesture navigation
-- Comprehensive component layout re-architecture across all workspace tabs for peak visual balance and ergonomics
+- Optimized vertical swipe distance threshold (snapPositionalThreshold = 0.15f) for effortless video and photo slide navigation
+- Re-architected and redesigned component layouts across all workspace screens for optimal information hierarchy and visual balance
 
 ## [1.0.7] (versionCode 9) - 2026-12-05
 - **Channel:** `stable` | **Tag:** `v1.0.7` | **Status:** `draft`
-- Complete UI redesign to **Luxury Obsidian Dark** aesthetic with glassmorphic cards, refined border glow, and rich typography hierarchy
-- Polished screen headers, empty states, and status badges across Scanner, Downloads, Library, Channels, and Settings
+- Complete UI redesign to Luxury Obsidian Dark aesthetic with glassmorphic cards, refined border glow, and rich typography hierarchy
+- Polished screen headers, empty states, and badges across Scanner, Downloads, Library, Channels, and Settings
 - Enhanced micro-interactions and visual depth across all 4 workspace tabs
 
 ## [1.0.6] (versionCode 8) - 2026-12-05
 - **Channel:** `stable` | **Tag:** `v1.0.6` | **Status:** `draft`
-- Added custom download save folder selection and reset using Android Storage Access Framework (zero-permission `OpenDocumentTree`)
-- Added Scanner clear input button, keyboard `Search` action, quick clear-selection chip, and subtle haptic feedback
+- Added custom download save folder selection and reset using Android Storage Access Framework (zero-permission OpenDocumentTree)
+- Added Scanner clear input button, IME Search action, quick selection clear chip, and subtle haptic feedback
 - Improved Downloads screen density with scrollable summary/filter headers, density-aware drag reorder threshold, and delete action on paused/queued tasks
-- Added Video Player auto-hide controls, double-tap `-10s`/`+10s` seek indicator, press-and-hold `2x` playback speed, and instant playlist cleanup on delete
+- Added Video Player auto-hide controls, double-tap -10s/+10s seek indicator, press-and-hold 2x playback speed, and instant playlist cleanup on delete
 - Moved About & Updates into a dedicated top-bar modal sheet on Channels and organized Settings into clean grouped section cards
 
 ## [1.0.5] (versionCode 7) - 2026-12-05

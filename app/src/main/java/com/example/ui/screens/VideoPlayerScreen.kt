@@ -1,13 +1,14 @@
 package com.example.ui.screens
 
+import android.content.Intent
 import android.content.pm.ActivityInfo
-import android.graphics.SurfaceTexture
 import android.media.MediaPlayer
 import android.media.PlaybackParams
 import android.net.Uri
 import android.os.Build
-import android.view.Surface
-import android.view.TextureView
+import android.view.SurfaceHolder
+import android.view.SurfaceView
+import android.view.View
 import androidx.activity.compose.BackHandler
 import androidx.compose.animation.AnimatedVisibility
 import androidx.compose.animation.fadeIn
@@ -38,6 +39,7 @@ import androidx.compose.material.icons.automirrored.rounded.ArrowBack
 import androidx.compose.material.icons.rounded.AudioFile
 import androidx.compose.material.icons.rounded.Delete
 import androidx.compose.material.icons.rounded.ErrorOutline
+import androidx.compose.material.icons.automirrored.rounded.OpenInNew
 import androidx.compose.material.icons.rounded.Pause
 import androidx.compose.material.icons.rounded.PlayArrow
 import androidx.compose.material.icons.rounded.Repeat
@@ -45,6 +47,8 @@ import androidx.compose.material.icons.rounded.ScreenRotation
 import androidx.compose.material.icons.rounded.Share
 import androidx.compose.material.icons.rounded.Speed
 import androidx.compose.material.icons.rounded.VisibilityOff
+import androidx.compose.material3.Button
+import androidx.compose.material3.ButtonDefaults
 import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
 import androidx.compose.material3.MaterialTheme
@@ -497,11 +501,13 @@ private fun PlayerPageContent(
 
   var isPlaying by remember { mutableStateOf(true) }
   var isVideoRendered by remember(item.id) { mutableStateOf(false) }
+  var hasVideoDecodeError by remember(item.id, isActivePage) { mutableStateOf(false) }
   var durationMs by remember(item.id) { mutableIntStateOf(0) }
   var positionMs by remember(item.id) { mutableIntStateOf(0) }
   var videoWidth by remember(item.id) { mutableIntStateOf(0) }
   var videoHeight by remember(item.id) { mutableIntStateOf(0) }
-  var activeSurface by remember(item.id) { mutableStateOf<Surface?>(null) }
+  var activeHolder by remember(item.id) { mutableStateOf<SurfaceHolder?>(null) }
+  var isSurfaceReady by remember(item.id) { mutableStateOf(false) }
   var mediaPlayer by remember { mutableStateOf<MediaPlayer?>(null) }
   var isHolding2x by remember(item.id) { mutableStateOf(false) }
   var seekIndicatorText by remember(item.id) { mutableStateOf<String?>(null) }
@@ -535,9 +541,24 @@ private fun PlayerPageContent(
     }
   }
 
-  DisposableEffect(item.id, isActivePage, fileExists) {
-    if (!isActivePage || !fileExists || item.mediaType == MediaType.PHOTO_SLIDE) {
-      isVideoRendered = false
+  // Detect audio-only / black-frame 4K decode failure if playback starts but zero video frames render
+  LaunchedEffect(item.id, isActivePage, isPlaying, isVideoRendered, fileExists) {
+    if (isActivePage && fileExists && item.mediaType == MediaType.VIDEO && isPlaying && !isVideoRendered) {
+      delay(2800L)
+      if (!isVideoRendered && (positionMs >= 1000 || runCatching { mediaPlayer?.isPlaying == true }.getOrDefault(false))) {
+        hasVideoDecodeError = true
+      }
+    }
+  }
+
+  val holderReady = item.mediaType != MediaType.VIDEO || (isSurfaceReady && activeHolder != null)
+
+  DisposableEffect(item.id, isActivePage, fileExists, holderReady) {
+    if (!isActivePage || !fileExists || item.mediaType == MediaType.PHOTO_SLIDE || !holderReady) {
+      if (!isActivePage) {
+        isVideoRendered = false
+        hasVideoDecodeError = false
+      }
       onDispose {}
     } else {
       val mp =
@@ -545,7 +566,8 @@ private fun PlayerPageContent(
           runCatching {
             setDataSource(context, Uri.parse(item.localUri))
             if (item.mediaType == MediaType.VIDEO) {
-              activeSurface?.takeIf { it.isValid }?.let { setSurface(it) }
+              activeHolder?.let { setDisplay(it) }
+              setVideoScalingMode(MediaPlayer.VIDEO_SCALING_MODE_SCALE_TO_FIT)
             }
             setOnVideoSizeChangedListener { _, w, h ->
               if (w > 0 && h > 0) {
@@ -556,12 +578,13 @@ private fun PlayerPageContent(
             setOnInfoListener { _, what, _ ->
               if (what == MediaPlayer.MEDIA_INFO_VIDEO_RENDERING_START) {
                 isVideoRendered = true
+                hasVideoDecodeError = false
               }
               false
             }
             setOnPreparedListener { prepared ->
               if (item.mediaType == MediaType.VIDEO) {
-                activeSurface?.takeIf { it.isValid }?.let { runCatching { prepared.setSurface(it) } }
+                activeHolder?.let { runCatching { prepared.setDisplay(it) } }
               }
               durationMs = prepared.duration.coerceAtLeast(1)
               if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.M) {
@@ -572,16 +595,18 @@ private fun PlayerPageContent(
               prepared.isLooping = !autoAdvance
               prepared.start()
               isPlaying = true
-              isVideoRendered = true
             }
             setOnCompletionListener {
               if (autoAdvance) onCompleted()
             }
             setOnErrorListener { _, _, _ ->
+              hasVideoDecodeError = true
               isPlaying = false
               true
             }
             prepareAsync()
+          }.onFailure {
+            hasVideoDecodeError = true
           }
         }
       mediaPlayer = mp
@@ -589,20 +614,11 @@ private fun PlayerPageContent(
         isHolding2x = false
         isVideoRendered = false
         runCatching {
-          mp.setSurface(null)
+          mp.setDisplay(null)
           if (mp.isPlaying) mp.stop()
         }
         runCatching { mp.release() }
         if (mediaPlayer == mp) mediaPlayer = null
-      }
-    }
-  }
-
-  LaunchedEffect(mediaPlayer, activeSurface, isActivePage) {
-    val mp = mediaPlayer ?: return@LaunchedEffect
-    if (isActivePage && item.mediaType == MediaType.VIDEO) {
-      activeSurface?.takeIf { it.isValid }?.let { surface ->
-        runCatching { mp.setSurface(surface) }
       }
     }
   }
@@ -697,32 +713,42 @@ private fun PlayerPageContent(
             Modifier.fillMaxSize()
           }
 
-        AndroidView(
-          factory = { ctx ->
-            TextureView(ctx).apply {
-              isOpaque = false
-              surfaceTextureListener =
-                object : TextureView.SurfaceTextureListener {
-                  override fun onSurfaceTextureAvailable(st: SurfaceTexture, width: Int, height: Int) {
-                    activeSurface?.release()
-                    activeSurface = Surface(st)
+        if (isActivePage) {
+          AndroidView(
+            factory = { ctx ->
+              SurfaceView(ctx).apply {
+                setZOrderOnTop(false)
+                setZOrderMediaOverlay(false)
+                holder.addCallback(
+                  object : SurfaceHolder.Callback {
+                    override fun surfaceCreated(h: SurfaceHolder) {
+                      activeHolder = h
+                      isSurfaceReady = true
+                    }
+
+                    override fun surfaceChanged(h: SurfaceHolder, format: Int, width: Int, height: Int) {
+                      activeHolder = h
+                      isSurfaceReady = true
+                    }
+
+                    override fun surfaceDestroyed(h: SurfaceHolder) {
+                      isSurfaceReady = false
+                      activeHolder = null
+                      runCatching { mediaPlayer?.setDisplay(null) }
+                    }
                   }
-
-                  override fun onSurfaceTextureSizeChanged(st: SurfaceTexture, width: Int, height: Int) {}
-
-                  override fun onSurfaceTextureDestroyed(st: SurfaceTexture): Boolean {
-                    runCatching { mediaPlayer?.setSurface(null) }
-                    activeSurface?.release()
-                    activeSurface = null
-                    return true
-                  }
-
-                  override fun onSurfaceTextureUpdated(st: SurfaceTexture) {}
-                }
-            }
-          },
-          modifier = boxModifier,
-        )
+                )
+              }
+            },
+            onRelease = { sv ->
+              sv.visibility = View.GONE
+              isSurfaceReady = false
+              activeHolder = null
+              runCatching { mediaPlayer?.setDisplay(null) }
+            },
+            modifier = boxModifier,
+          )
+        }
 
         if (!isVideoRendered || !isActivePage) {
           LocalMediaThumbnail(
@@ -731,6 +757,54 @@ private fun PlayerPageContent(
             contentDescription = item.title,
             modifier = boxModifier,
           )
+        }
+
+        if (hasVideoDecodeError && isActivePage) {
+          Surface(
+            shape = RoundedCornerShape(18.dp),
+            color = Color.Black.copy(alpha = 0.78f),
+            modifier =
+              Modifier
+                .align(Alignment.Center)
+                .padding(NexoSpacing.xl)
+                .testTag("player_decode_error_card"),
+          ) {
+            Column(
+              modifier = Modifier.padding(NexoSpacing.lg),
+              horizontalAlignment = Alignment.CenterHorizontally,
+              verticalArrangement = Arrangement.spacedBy(12.dp),
+            ) {
+              Icon(
+                imageVector = Icons.Rounded.ErrorOutline,
+                contentDescription = null,
+                tint = colors.warningAmber,
+                modifier = Modifier.size(36.dp),
+              )
+              Text(
+                text = stringResource(R.string.player_video_decode_error),
+                color = Color.White,
+                style = MaterialTheme.typography.bodyMedium,
+              )
+              Button(
+                onClick = {
+                  runCatching {
+                    val intent =
+                      Intent(Intent.ACTION_VIEW).apply {
+                        setDataAndType(Uri.parse(item.localUri), "video/mp4")
+                        addFlags(Intent.FLAG_GRANT_READ_URI_PERMISSION or Intent.FLAG_ACTIVITY_NEW_TASK)
+                      }
+                    context.startActivity(Intent.createChooser(intent, item.title))
+                  }
+                },
+                colors = ButtonDefaults.buttonColors(containerColor = colors.primary),
+                modifier = Modifier.testTag("player_open_external_btn"),
+              ) {
+                Icon(Icons.AutoMirrored.Rounded.OpenInNew, contentDescription = null, modifier = Modifier.size(18.dp))
+                Spacer(Modifier.size(6.dp))
+                Text(stringResource(R.string.player_open_external))
+              }
+            }
+          }
         }
       }
     }

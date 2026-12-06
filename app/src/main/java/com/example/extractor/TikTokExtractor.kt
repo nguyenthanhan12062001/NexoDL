@@ -554,8 +554,11 @@ class TikTokExtractor(
     if (bitrateInfo != null && bitrateInfo.length() > 0) {
       for (i in 0 until bitrateInfo.length()) {
         val br = bitrateInfo.optJSONObject(i) ?: continue
+        val formatStr = br.optString("format", br.optString("Format", ""))
         val playAddrObj = br.optJSONObject("PlayAddr") ?: br.optJSONObject("play_addr")
-        val urls = extractUrlsFromJsonHolder(playAddrObj)
+        val urls =
+          extractUrlsFromJsonHolder(playAddrObj)
+            .filter { VideoQualitySelector.isDirectMp4StreamUrl(it, formatStr) }
         if (urls.isEmpty()) continue
 
         val w =
@@ -568,6 +571,7 @@ class TikTokExtractor(
             ?: defaultHeight
         val gearName = br.optString("GearName", br.optString("gear_name", ""))
         val urlKey = playAddrObj?.optString("UrlKey", playAddrObj.optString("url_key", "")).orEmpty()
+        val videoExtra = br.optString("video_extra", br.optString("VideoExtra", ""))
         val fps =
           br.optInt("FPS", 0).takeIf { it > 0 }
             ?: br.optInt("fps", 0).takeIf { it > 0 }
@@ -585,8 +589,19 @@ class TikTokExtractor(
           VideoQualitySelector.normalizeCodecLabel(
             rawCodec = br.optString("CodecType", br.optString("codec_type", "")),
             isByteVc1 = br.optInt("is_bytevc1", br.optInt("isByteVc1", -1)),
-            hintText = "$gearName $urlKey",
+            hintText = "$gearName $urlKey $videoExtra",
+            isByteVc2 = br.optInt("is_bytevc2", br.optInt("isByteVc2", -1)),
           )
+        val hdrType = br.optInt("HDRType", br.optInt("hdr_type", 0))
+        val hdrBit = br.optInt("HDRBit", br.optInt("hdr_bit", 0))
+        val isHdr =
+          hdrType > 0 ||
+            hdrBit >= 10 ||
+            gearName.contains("hdr", ignoreCase = true) ||
+            urlKey.contains("hdr", ignoreCase = true) ||
+            videoExtra.contains("\"hdr_type\":1", ignoreCase = true) ||
+            videoExtra.contains("\"hdr_bit\":\"10", ignoreCase = true) ||
+            videoExtra.contains("\"hdr_bit\":10", ignoreCase = true)
         val resLabel = VideoQualitySelector.resolveResolutionLabel(w, h, "$gearName $urlKey $defaultRatio")
         rawQualityOptions.add(
           VideoQualityOption(
@@ -602,6 +617,7 @@ class TikTokExtractor(
             url = urls.first(),
             fallbackUrls = urls.drop(1),
             hasDetailedMetadata = true,
+            isHdr = isHdr,
           )
         )
       }

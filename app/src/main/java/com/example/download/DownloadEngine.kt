@@ -2,11 +2,15 @@ package com.example.download
 
 import android.content.Context
 import android.content.Intent
+import android.media.MediaExtractor
+import android.media.MediaFormat
 import android.net.ConnectivityManager
 import android.net.Network
 import android.net.NetworkCapabilities
 import android.net.NetworkRequest
 import android.os.Build
+import java.io.File
+import java.io.RandomAccessFile
 import com.example.data.local.AudioMode
 import com.example.data.local.DownloadStatus
 import com.example.data.local.DownloadTaskDao
@@ -380,10 +384,17 @@ class DownloadEngine(
             if (primarySource.isBlank()) {
               throw ExtractorException.Permanent("Video stream unavailable or removed")
             }
+            val fallbackMirrors =
+              task.fallbackUrlsJoined.lines().map { it.trim() }.filter { it.startsWith("http", ignoreCase = true) }
+            val allowSdFallback = task.targetShortSide < 720
             val candidateUrls =
               (listOf(primarySource) +
-                task.fallbackUrlsJoined.lines().map { it.trim() }.filter { it.startsWith("http", ignoreCase = true) } +
-                listOfNotNull(task.downloadUrlSd.takeIf { it.startsWith("http", ignoreCase = true) && it != primarySource }))
+                fallbackMirrors +
+                if (allowSdFallback) {
+                  listOfNotNull(task.downloadUrlSd.takeIf { it.startsWith("http", ignoreCase = true) && it != primarySource })
+                } else {
+                  emptyList()
+                })
                 .distinct()
             val saved =
               downloadWithMirrorFallback(
@@ -572,6 +583,13 @@ class DownloadEngine(
       }
 
     val partFile = storageHelper.getPartialFile(task.id, partKey)
+    val metaFile = File(partFile.parentFile, "${partFile.name}.meta")
+    val (savedUrl, savedTotalBytes) = readPartMeta(metaFile)
+    if (partFile.exists() && savedUrl.isNotBlank() && savedUrl != cleanUrl) {
+      // Never stitch bytes from a different mirror/quality URL onto an existing .part file
+      runCatching { partFile.delete() }
+      runCatching { metaFile.delete() }
+    }
     val existingBytes = if (partFile.exists()) partFile.length().coerceAtLeast(0L) else 0L
 
     val reqBuilder =
@@ -579,7 +597,7 @@ class DownloadEngine(
         .url(cleanUrl)
         .header("User-Agent", USER_AGENT)
         .header("Referer", referer)
-    if (existingBytes > 0L) {
+    if (existingBytes > 0L && savedUrl == cleanUrl) {
       reqBuilder.header("Range", "bytes=$existingBytes-")
     }
 
@@ -617,10 +635,14 @@ class DownloadEngine(
         if (response.code == 416) {
           val totalFromHeader = parseContentRangeTotal(response.header("Content-Range"))
           if (totalFromHeader != null && totalFromHeader > 0L && existingBytes == totalFromHeader && partFile.exists()) {
+            if (mediaType == MediaType.VIDEO) {
+              validateDownloadedVideoFile(partFile, partFile, metaFile)
+            }
             _liveProgress.update {
               it + (task.id to DownloadLiveProgress(existingBytes, totalFromHeader, 0L))
             }
             taskDao.updateProgress(task.id, existingBytes, totalFromHeader, 0L)
+            runCatching { metaFile.delete() }
             return storageHelper.commitPartialFileToMediaStore(
               partFile = partFile,
               fileName = fileName,
@@ -633,6 +655,7 @@ class DownloadEngine(
             )
           }
           runCatching { partFile.delete() }
+          runCatching { metaFile.delete() }
           throw ExtractorException.Retryable("Partial range mismatch (HTTP 416), restarting download…")
         }
 
@@ -646,9 +669,14 @@ class DownloadEngine(
           throw ExtractorException.Retryable("HTTP ${response.code}")
         }
 
+        val contentType = response.header("Content-Type")?.lowercase().orEmpty()
+        if (mediaType == MediaType.VIDEO && isInvalidVideoContentType(contentType)) {
+          throw ExtractorException.Retryable("Unexpected stream Content-Type ($contentType)")
+        }
+
         val body = response.body ?: throw ExtractorException.Retryable("Empty response body")
         val contentLength = body.contentLength().coerceAtLeast(0L)
-        val isPartial = response.code == 206 && existingBytes > 0L
+        val isPartial = response.code == 206 && existingBytes > 0L && savedUrl == cleanUrl
         val startOffset = if (isPartial) existingBytes else 0L
         val totalBytes =
           if (isPartial) {
@@ -657,6 +685,14 @@ class DownloadEngine(
           } else {
             contentLength
           }
+
+        if (isPartial && savedTotalBytes > 0L && totalBytes > 0L && totalBytes != savedTotalBytes) {
+          runCatching { partFile.delete() }
+          runCatching { metaFile.delete() }
+          throw ExtractorException.Retryable("Stream size changed during resume, restarting…")
+        }
+
+        writePartMeta(metaFile, cleanUrl, totalBytes)
 
         if (isPartial) {
           liveBus.log(LogLevel.INFO, "Resuming ${task.externalId} via HTTP Range from ${existingBytes / 1024} KB")
@@ -667,42 +703,52 @@ class DownloadEngine(
         var lastDbUpdateMs = 0L
         val dbWriteInFlight = AtomicBoolean(false)
 
-        storageHelper.writeStreamToPartialFile(
-          inputStream = body.byteStream(),
-          partFile = partFile,
-          append = isPartial,
-          existingOffset = startOffset,
-        ) { currentTotalBytes ->
-          val nowMs = System.currentTimeMillis()
-          val isDone = totalBytes > 0L && currentTotalBytes >= totalBytes
-          val shouldUpdateUi = nowMs - lastUiUpdateMs >= 250L || isDone
-          val shouldPersistDb = nowMs - lastDbUpdateMs >= 2000L || isDone
+        val downloadedTotal =
+          storageHelper.writeStreamToPartialFile(
+            inputStream = body.byteStream(),
+            partFile = partFile,
+            append = isPartial,
+            existingOffset = startOffset,
+          ) { currentTotalBytes ->
+            val nowMs = System.currentTimeMillis()
+            val isDone = totalBytes > 0L && currentTotalBytes >= totalBytes
+            val shouldUpdateUi = nowMs - lastUiUpdateMs >= 250L || isDone
+            val shouldPersistDb = nowMs - lastDbUpdateMs >= 2000L || isDone
 
-          if (shouldUpdateUi || shouldPersistDb) {
-            val elapsedSec = ((System.nanoTime() - startNs) / 1_000_000_000.0).coerceAtLeast(0.1)
-            val sessionBytes = (currentTotalBytes - startOffset).coerceAtLeast(0L)
-            val speed = (sessionBytes / elapsedSec).toLong()
-            val resolvedTotal = if (totalBytes > 0L) totalBytes else currentTotalBytes
+            if (shouldUpdateUi || shouldPersistDb) {
+              val elapsedSec = ((System.nanoTime() - startNs) / 1_000_000_000.0).coerceAtLeast(0.1)
+              val sessionBytes = (currentTotalBytes - startOffset).coerceAtLeast(0L)
+              val speed = (sessionBytes / elapsedSec).toLong()
+              val resolvedTotal = if (totalBytes > 0L) totalBytes else currentTotalBytes
 
-            if (shouldUpdateUi) {
-              lastUiUpdateMs = nowMs
-              _liveProgress.update {
-                it + (task.id to DownloadLiveProgress(currentTotalBytes, resolvedTotal, speed))
+              if (shouldUpdateUi) {
+                lastUiUpdateMs = nowMs
+                _liveProgress.update {
+                  it + (task.id to DownloadLiveProgress(currentTotalBytes, resolvedTotal, speed))
+                }
               }
-            }
-            if (shouldPersistDb && (isDone || dbWriteInFlight.compareAndSet(false, true))) {
-              lastDbUpdateMs = nowMs
-              scope.launch {
-                try {
-                  taskDao.updateProgress(task.id, currentTotalBytes, resolvedTotal, speed)
-                } finally {
-                  dbWriteInFlight.set(false)
+              if (shouldPersistDb && (isDone || dbWriteInFlight.compareAndSet(false, true))) {
+                lastDbUpdateMs = nowMs
+                scope.launch {
+                  try {
+                    taskDao.updateProgress(task.id, currentTotalBytes, resolvedTotal, speed)
+                  } finally {
+                    dbWriteInFlight.set(false)
+                  }
                 }
               }
             }
           }
+
+        if (totalBytes > 0L && downloadedTotal < totalBytes) {
+          throw ExtractorException.Retryable("Incomplete download ($downloadedTotal/$totalBytes bytes)")
         }
 
+        if (mediaType == MediaType.VIDEO) {
+          validateDownloadedVideoFile(partFile, partFile, metaFile)
+        }
+
+        runCatching { metaFile.delete() }
         return storageHelper.commitPartialFileToMediaStore(
           partFile = partFile,
           fileName = fileName,
@@ -728,6 +774,85 @@ class DownloadEngine(
       throw ExtractorException.Retryable("Stream error: $msg")
     } finally {
       cancelHandle?.dispose()
+    }
+  }
+
+  private fun isInvalidVideoContentType(contentType: String): Boolean {
+    if (contentType.isBlank()) return false
+    return contentType.startsWith("text/") ||
+      contentType.contains("application/json") ||
+      contentType.contains("application/xml") ||
+      contentType.contains("mpegurl") ||
+      contentType.contains("dash+xml")
+  }
+
+  private fun readPartMeta(metaFile: File): Pair<String, Long> {
+    if (!metaFile.exists()) return "" to 0L
+    return runCatching {
+      val lines = metaFile.readLines()
+      val url = lines.getOrNull(0)?.trim().orEmpty()
+      val total = lines.getOrNull(1)?.trim()?.toLongOrNull() ?: 0L
+      url to total
+    }.getOrDefault("" to 0L)
+  }
+
+  private fun writePartMeta(metaFile: File, url: String, totalBytes: Long) {
+    runCatching {
+      metaFile.parentFile?.mkdirs()
+      metaFile.writeText("$url\n$totalBytes")
+    }
+  }
+
+  private fun validateDownloadedVideoFile(videoFile: File, partFile: File, metaFile: File) {
+    if (!videoFile.exists() || videoFile.length() < 1024L) {
+      runCatching { partFile.delete() }
+      runCatching { metaFile.delete() }
+      throw ExtractorException.Retryable("Downloaded video file is empty or truncated")
+    }
+    val hasValidHeader =
+      runCatching {
+        val header = ByteArray(16)
+        RandomAccessFile(videoFile, "r").use { raf ->
+          val read = raf.read(header)
+          if (read < 8) return@runCatching false
+          val boxType = String(header, 4, 4, Charsets.US_ASCII)
+          boxType == "ftyp" || boxType == "moov" || boxType == "mdat" || boxType == "free" || boxType == "wide"
+        }
+      }.getOrDefault(false)
+    if (!hasValidHeader) {
+      runCatching { partFile.delete() }
+      runCatching { metaFile.delete() }
+      throw ExtractorException.Retryable("Downloaded stream is not a valid MP4 container")
+    }
+
+    val extractor = MediaExtractor()
+    val hasValidVideoTrack =
+      try {
+        extractor.setDataSource(videoFile.absolutePath)
+        var foundVideo = false
+        for (i in 0 until extractor.trackCount) {
+          val format = extractor.getTrackFormat(i)
+          val mime = format.getString(MediaFormat.KEY_MIME).orEmpty()
+          if (mime.startsWith("video/", ignoreCase = true)) {
+            val w = if (format.containsKey(MediaFormat.KEY_WIDTH)) format.getInteger(MediaFormat.KEY_WIDTH) else 0
+            val h = if (format.containsKey(MediaFormat.KEY_HEIGHT)) format.getInteger(MediaFormat.KEY_HEIGHT) else 0
+            if (w > 0 && h > 0) {
+              foundVideo = true
+              break
+            }
+          }
+        }
+        foundVideo
+      } catch (_: Throwable) {
+        false
+      } finally {
+        runCatching { extractor.release() }
+      }
+
+    if (!hasValidVideoTrack) {
+      runCatching { partFile.delete() }
+      runCatching { metaFile.delete() }
+      throw ExtractorException.Retryable("Downloaded stream missing valid video track")
     }
   }
 
