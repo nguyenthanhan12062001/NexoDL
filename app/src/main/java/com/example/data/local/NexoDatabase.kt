@@ -6,8 +6,11 @@ import androidx.room.Room
 import androidx.room.RoomDatabase
 import androidx.room.TypeConverter
 import androidx.room.TypeConverters
+import androidx.room.migration.Migration
+import androidx.sqlite.db.SupportSQLiteDatabase
 import com.example.extractor.ErrorKind
 import com.example.extractor.MediaType
+import com.example.extractor.VideoQualityPreset
 
 class NexoTypeConverters {
   @TypeConverter fun fromMediaType(value: MediaType): String = value.name
@@ -21,6 +24,10 @@ class NexoTypeConverters {
 
   @TypeConverter fun fromAudioMode(value: AudioMode): String = value.name
   @TypeConverter fun toAudioMode(value: String): AudioMode = runCatching { AudioMode.valueOf(value) }.getOrDefault(AudioMode.KEEP_ORIGINAL)
+
+  @TypeConverter fun fromVideoQualityPreset(value: VideoQualityPreset): String = value.name
+  @TypeConverter fun toVideoQualityPreset(value: String): VideoQualityPreset =
+    runCatching { VideoQualityPreset.valueOf(value) }.getOrDefault(VideoQualityPreset.BEST_AVAILABLE)
 }
 
 @Database(
@@ -29,7 +36,7 @@ class NexoTypeConverters {
     DownloadTaskEntity::class,
     DownloadedMediaEntity::class,
   ],
-  version = 1,
+  version = 2,
   exportSchema = false,
 )
 @TypeConverters(NexoTypeConverters::class)
@@ -41,6 +48,30 @@ abstract class NexoDatabase : RoomDatabase() {
   companion object {
     @Volatile private var instance: NexoDatabase? = null
 
+    val MIGRATION_1_2 =
+      object : Migration(1, 2) {
+        override fun migrate(db: SupportSQLiteDatabase) {
+          db.execSQL(
+            "ALTER TABLE saved_channels ADD COLUMN qualityPreset TEXT NOT NULL DEFAULT 'BEST_AVAILABLE'"
+          )
+          db.execSQL(
+            "ALTER TABLE download_tasks ADD COLUMN selectedQualityLabel TEXT NOT NULL DEFAULT ''"
+          )
+          db.execSQL(
+            "ALTER TABLE download_tasks ADD COLUMN targetShortSide INTEGER NOT NULL DEFAULT 0"
+          )
+          db.execSQL(
+            "ALTER TABLE download_tasks ADD COLUMN targetFps INTEGER NOT NULL DEFAULT 0"
+          )
+          db.execSQL(
+            "ALTER TABLE download_tasks ADD COLUMN targetCodec TEXT NOT NULL DEFAULT ''"
+          )
+          db.execSQL(
+            "ALTER TABLE download_tasks ADD COLUMN fallbackUrlsJoined TEXT NOT NULL DEFAULT ''"
+          )
+        }
+      }
+
     fun getInstance(context: Context): NexoDatabase =
       instance
         ?: synchronized(this) {
@@ -49,7 +80,10 @@ abstract class NexoDatabase : RoomDatabase() {
               context.applicationContext,
               NexoDatabase::class.java,
               "nexodl.db",
-            ).build().also { instance = it }
+            )
+              .addMigrations(MIGRATION_1_2)
+              .build()
+              .also { instance = it }
         }
   }
 }

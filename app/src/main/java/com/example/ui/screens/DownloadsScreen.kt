@@ -529,6 +529,20 @@ private fun DownloadTaskCard(
             text = taskPlatform.displayName,
             tint = if (taskPlatform == PlatformType.DOUYIN) colors.warningAmber else colors.infoCyan,
           )
+          if (task.selectedQualityLabel.isNotBlank()) {
+            val qualityTint =
+              when {
+                task.selectedQualityLabel.contains("4K", ignoreCase = true) -> colors.warningAmber
+                task.selectedQualityLabel.contains("2K", ignoreCase = true) ||
+                  task.selectedQualityLabel.contains("120fps", ignoreCase = true) ||
+                  task.selectedQualityLabel.contains("60fps", ignoreCase = true) -> colors.infoCyan
+                else -> colors.primaryGlow
+              }
+            StatusPillBadge(
+              text = task.selectedQualityLabel,
+              tint = qualityTint,
+            )
+          }
           Text(
             text = "@${task.channelHandle} • ${task.title}",
             style = MaterialTheme.typography.bodyMedium,

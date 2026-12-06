@@ -254,4 +254,29 @@
     <string name="settings_reset_folder">Reset Default</string>
     <string name="settings_folder_updated">Folder simpan diubah ke: %1$s</string>
     <string name="settings_folder_reset">Lokasi simpan default dipulihkan</string>
+
+    <!-- Pilihan Kualitas Per Video (4K / 120fps / Preset) -->
+    <string name="quality_preset_title">Kualitas Video Default</string>
+    <string name="quality_preset_best_short">Terbaik</string>
+    <string name="quality_preset_1080p_short">1080p</string>
+    <string name="quality_preset_720p_short">720p</string>
+    <string name="quality_preset_sd_short">SD</string>
+    <string name="quality_preset_best">Terbaik (4K / 120fps)</string>
+    <string name="quality_preset_1080p">Full HD (1080p)</string>
+    <string name="quality_preset_720p">HD (720p)</string>
+    <string name="quality_preset_sd">Hemat Data (SD)</string>
+    <string name="quality_sheet_title">Pilih Kualitas Video</string>
+    <string name="quality_probing_streams">Memeriksa stream 4K / 120fps / HD…</string>
+    <string name="quality_native_hint">Daftar saat ini hanya dari API web (maks 1080p). Muat halaman asli untuk mendeteksi stream 4K atau 120fps jika tersedia.</string>
+    <string name="quality_load_native_browser">Muat Stream Asli 4K / 120fps</string>
+    <string name="quality_no_streams_yet">Belum ada stream video yang tersedia untuk item ini.</string>
+    <string name="quality_apply_choice">Terapkan</string>
+    <string name="quality_download_now">Unduh Sekarang</string>
+    <string name="batch_quality_title">Kualitas Unduhan Massal</string>
+    <string name="batch_quality_subtitle">%1$d item dipilih • Ketuk video untuk atur khusus</string>
+    <string name="batch_quality_per_video_hint">Ketuk video di bawah untuk memilih resolusi, FPS, atau codec khusus:</string>
+    <string name="batch_quality_customized">Kualitas khusus dipilih</string>
+    <string name="batch_quality_using_preset">Menggunakan preset default</string>
+    <string name="quality_choose_short">Kualitas</string>
+    <string name="quality_custom_count_short">%1$d Khusus</string>
 </resources>

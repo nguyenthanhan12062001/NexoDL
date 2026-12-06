@@ -254,4 +254,29 @@
     <string name="settings_reset_folder">Reset Default</string>
     <string name="settings_folder_updated">Save folder set to: %1$s</string>
     <string name="settings_folder_reset">Restored default save location</string>
+
+    <!-- Per-video Quality Selection (4K / 120fps / Presets) -->
+    <string name="quality_preset_title">Default Video Quality</string>
+    <string name="quality_preset_best_short">Best 4K</string>
+    <string name="quality_preset_1080p_short">1080p</string>
+    <string name="quality_preset_720p_short">720p</string>
+    <string name="quality_preset_sd_short">SD</string>
+    <string name="quality_preset_best">Best Available (4K / 120fps)</string>
+    <string name="quality_preset_1080p">Full HD (1080p)</string>
+    <string name="quality_preset_720p">HD (720p)</string>
+    <string name="quality_preset_sd">Data Saver (SD)</string>
+    <string name="quality_sheet_title">Choose Video Quality</string>
+    <string name="quality_probing_streams">Checking available 4K / 120fps / HD streams…</string>
+    <string name="quality_native_hint">Current list only has web API streams (up to 1080p). Load the original TikTok/Douyin page to inspect 4K or 120fps streams if available.</string>
+    <string name="quality_load_native_browser">Load Native 4K / 120fps Streams</string>
+    <string name="quality_no_streams_yet">No playable video streams found yet for this item.</string>
+    <string name="quality_apply_choice">Apply</string>
+    <string name="quality_download_now">Download Now</string>
+    <string name="batch_quality_title">Batch &amp; Per-Video Quality</string>
+    <string name="batch_quality_subtitle">%1$d item(s) selected • Tap any video to customize</string>
+    <string name="batch_quality_per_video_hint">Tap a video below to pick a specific resolution, FPS, or codec:</string>
+    <string name="batch_quality_customized">Custom quality selected</string>
+    <string name="batch_quality_using_preset">Using default preset</string>
+    <string name="quality_choose_short">Quality</string>
+    <string name="quality_custom_count_short">%1$d Custom</string>
 </resources>

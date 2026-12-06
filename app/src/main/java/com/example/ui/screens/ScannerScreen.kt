@@ -46,6 +46,7 @@ import androidx.compose.material.icons.rounded.Download
 import androidx.compose.material.icons.rounded.ExpandMore
 import androidx.compose.material.icons.rounded.FilterAltOff
 import androidx.compose.material.icons.rounded.GridView
+import androidx.compose.material.icons.rounded.HighQuality
 import androidx.compose.material.icons.rounded.Link
 import androidx.compose.material.icons.rounded.Search
 import androidx.compose.material.icons.rounded.Settings
@@ -104,11 +105,16 @@ import com.example.extractor.MediaType
 import com.example.extractor.PlatformType
 import com.example.extractor.ProfileSummary
 import com.example.extractor.ScanMode
+import com.example.extractor.VideoQualityOption
+import com.example.extractor.VideoQualityPreset
+import com.example.extractor.VideoQualitySelector
 import com.example.ui.ScannerUiState
 import com.example.ui.components.NexoEmptyState
 import com.example.ui.components.StatusPillBadge
 import com.example.ui.components.formatCompactCount
 import com.example.ui.components.formatDurationSec
+import com.example.ui.components.localizedShortLabel
+import com.example.ui.components.qualityAccentColor
 import com.example.ui.theme.NexoSpacing
 import com.example.ui.theme.NexoTheme
 
@@ -118,6 +124,7 @@ fun ScannerScreen(
   viewMode: ViewLayoutMode,
   downloadedIds: Set<String>,
   isChannelSaved: Boolean,
+  defaultQualityPreset: VideoQualityPreset = VideoQualityPreset.BEST_AVAILABLE,
   clipboardSuggestion: String? = null,
   onAcceptClipboard: () -> Unit = {},
   onDismissClipboard: () -> Unit = {},
@@ -133,6 +140,8 @@ fun ScannerScreen(
   onCycleViewMode: () -> Unit,
   onSaveChannel: () -> Unit,
   onOpenChannelRules: () -> Unit,
+  onOpenQualityPicker: (MediaPost) -> Unit = {},
+  onOpenBatchQualitySheet: () -> Unit = {},
   onDownloadSelected: () -> Unit,
   onOpenSettings: () -> Unit,
   onReportSearchBounds: (Rect) -> Unit,
@@ -555,10 +564,16 @@ fun ScannerScreen(
               key = { it.externalId },
               contentType = { "video_list_row" },
             ) { post ->
+              val customQuality = state.selectedQualityByPostId[post.externalId]
+              val resolvedQuality =
+                customQuality ?: VideoQualitySelector.pickByPreset(post.qualityOptions, defaultQualityPreset)
               VideoListRow(
                 post = post,
                 isSelected = state.selectedIds.contains(post.externalId),
                 isDownloaded = downloadedIds.contains("${post.platform.id}:${post.externalId}") || downloadedIds.contains(post.externalId),
+                qualityOption = resolvedQuality,
+                isCustomQuality = customQuality != null,
+                onOpenQuality = { onOpenQualityPicker(post) },
                 onToggle = { onToggleSelect(post.externalId) },
               )
             }
@@ -613,11 +628,17 @@ fun ScannerScreen(
               key = { it.externalId },
               contentType = { "video_grid_card" },
             ) { post ->
+              val customQuality = state.selectedQualityByPostId[post.externalId]
+              val resolvedQuality =
+                customQuality ?: VideoQualitySelector.pickByPreset(post.qualityOptions, defaultQualityPreset)
               VideoGridCard(
                 post = post,
                 compact = cols == 3,
                 isSelected = state.selectedIds.contains(post.externalId),
                 isDownloaded = downloadedIds.contains("${post.platform.id}:${post.externalId}") || downloadedIds.contains(post.externalId),
+                qualityOption = resolvedQuality,
+                isCustomQuality = customQuality != null,
+                onOpenQuality = { onOpenQualityPicker(post) },
                 onToggle = { onToggleSelect(post.externalId) },
               )
             }
@@ -626,28 +647,87 @@ fun ScannerScreen(
       }
     }
 
-    // Sticky CTA for batch download
+    // Sticky CTA for batch download + per-video/batch quality selector
     AnimatedVisibility(
       visible = state.selectedIds.isNotEmpty(),
       enter = fadeIn(),
       exit = fadeOut(),
       modifier = Modifier.align(Alignment.BottomCenter).padding(NexoSpacing.md),
     ) {
-      Button(
-        onClick = {
-          haptic.performHapticFeedback(HapticFeedbackType.LongPress)
-          onDownloadSelected()
-        },
-        shape = RoundedCornerShape(16.dp),
-        colors = ButtonDefaults.buttonColors(containerColor = colors.primary),
-        modifier = Modifier.fillMaxWidth().height(52.dp).testTag("download_selected_cta"),
+      val selectedVideos = state.videos.filter { state.selectedIds.contains(it.externalId) }
+      val singleVideo = selectedVideos.singleOrNull()?.takeIf { it.mediaType == MediaType.VIDEO }
+      val qualitySummaryText =
+        if (singleVideo != null) {
+          val resolved =
+            state.selectedQualityByPostId[singleVideo.externalId]
+              ?: VideoQualitySelector.pickByPreset(singleVideo.qualityOptions, defaultQualityPreset)
+          resolved?.shortBadgeText ?: defaultQualityPreset.localizedShortLabel()
+        } else {
+          val customCount = selectedVideos.count { state.selectedQualityByPostId.containsKey(it.externalId) }
+          if (customCount > 0) {
+            stringResource(R.string.quality_custom_count_short, customCount)
+          } else {
+            defaultQualityPreset.localizedShortLabel()
+          }
+        }
+
+      Row(
+        modifier = Modifier.fillMaxWidth(),
+        horizontalArrangement = Arrangement.spacedBy(8.dp),
+        verticalAlignment = Alignment.CenterVertically,
       ) {
-        Icon(Icons.Rounded.Download, contentDescription = null)
-        Spacer(Modifier.width(8.dp))
-        Text(
-          text = stringResource(R.string.scan_download_selected, state.selectedIds.size),
-          style = MaterialTheme.typography.labelLarge,
-        )
+        if (selectedVideos.any { it.mediaType == MediaType.VIDEO }) {
+          Surface(
+            onClick = {
+              if (singleVideo != null) onOpenQualityPicker(singleVideo)
+              else onOpenBatchQualitySheet()
+            },
+            shape = RoundedCornerShape(16.dp),
+            color = colors.surfaceElevated,
+            border = BorderStroke(1.dp, colors.primary.copy(alpha = 0.55f)),
+            modifier = Modifier.height(52.dp).testTag("batch_quality_btn"),
+          ) {
+            Row(
+              modifier = Modifier.padding(horizontal = 12.dp),
+              verticalAlignment = Alignment.CenterVertically,
+              horizontalArrangement = Arrangement.spacedBy(6.dp),
+            ) {
+              Icon(
+                imageVector = Icons.Rounded.HighQuality,
+                contentDescription = stringResource(R.string.quality_sheet_title),
+                tint = colors.primaryGlow,
+                modifier = Modifier.size(18.dp),
+              )
+              Text(
+                text = qualitySummaryText,
+                style = MaterialTheme.typography.labelMedium,
+                fontWeight = FontWeight.SemiBold,
+                color = colors.textPrimary,
+                maxLines = 1,
+                overflow = TextOverflow.Ellipsis,
+              )
+            }
+          }
+        }
+
+        Button(
+          onClick = {
+            haptic.performHapticFeedback(HapticFeedbackType.LongPress)
+            onDownloadSelected()
+          },
+          shape = RoundedCornerShape(16.dp),
+          colors = ButtonDefaults.buttonColors(containerColor = colors.primary),
+          modifier = Modifier.weight(1f).height(52.dp).testTag("download_selected_cta"),
+        ) {
+          Icon(Icons.Rounded.Download, contentDescription = null)
+          Spacer(Modifier.width(8.dp))
+          Text(
+            text = stringResource(R.string.scan_download_selected, state.selectedIds.size),
+            style = MaterialTheme.typography.labelLarge,
+            maxLines = 1,
+            overflow = TextOverflow.Ellipsis,
+          )
+        }
       }
     }
   }
@@ -861,6 +941,9 @@ private fun VideoGridCard(
   compact: Boolean,
   isSelected: Boolean,
   isDownloaded: Boolean,
+  qualityOption: VideoQualityOption?,
+  isCustomQuality: Boolean,
+  onOpenQuality: () -> Unit,
   onToggle: () -> Unit,
 ) {
   val colors = NexoTheme.colors
@@ -898,6 +981,43 @@ private fun VideoGridCard(
               )
             )
       )
+
+      if (post.mediaType == MediaType.VIDEO) {
+        val badgeText = qualityOption?.shortBadgeText ?: stringResource(R.string.quality_choose_short)
+        val badgeColor =
+          when {
+            qualityOption?.isUltraHd == true -> colors.warningAmber
+            qualityOption?.is2kOrHigher == true || qualityOption?.isHighFps == true -> colors.infoCyan
+            isCustomQuality -> colors.primary
+            else -> Color.Black.copy(alpha = 0.68f)
+          }
+        val textColor =
+          if (qualityOption?.isUltraHd == true || qualityOption?.is2kOrHigher == true || qualityOption?.isHighFps == true) {
+            Color.Black
+          } else {
+            Color.White
+          }
+        Surface(
+          onClick = onOpenQuality,
+          shape = RoundedCornerShape(8.dp),
+          color = badgeColor,
+          border = BorderStroke(1.dp, Color.White.copy(alpha = 0.3f)),
+          modifier =
+            Modifier
+              .align(Alignment.TopStart)
+              .padding(6.dp)
+              .testTag("video_quality_btn_${post.externalId}"),
+        ) {
+          Text(
+            text = "$badgeText ▾",
+            style = MaterialTheme.typography.labelSmall,
+            fontWeight = FontWeight.Bold,
+            color = textColor,
+            maxLines = 1,
+            modifier = Modifier.padding(horizontal = if (compact) 5.dp else 7.dp, vertical = 3.dp),
+          )
+        }
+      }
 
       // Single clean top-right checkbox (corrected from double box in mockup)
       Surface(
@@ -962,6 +1082,9 @@ private fun VideoListRow(
   post: MediaPost,
   isSelected: Boolean,
   isDownloaded: Boolean,
+  qualityOption: VideoQualityOption?,
+  isCustomQuality: Boolean,
+  onOpenQuality: () -> Unit,
   onToggle: () -> Unit,
 ) {
   val colors = NexoTheme.colors
@@ -1007,8 +1130,32 @@ private fun VideoListRow(
             color = colors.textSecondary,
           )
         }
-        if (isDownloaded) {
-          StatusPillBadge(text = stringResource(R.string.scan_downloaded_badge), tint = colors.successEmerald)
+        Row(
+          horizontalArrangement = Arrangement.spacedBy(6.dp),
+          verticalAlignment = Alignment.CenterVertically,
+        ) {
+          if (post.mediaType == MediaType.VIDEO) {
+            val badgeText = qualityOption?.shortBadgeText ?: stringResource(R.string.quality_choose_short)
+            val tint = if (isCustomQuality) colors.primaryGlow else qualityAccentColor(qualityOption)
+            Surface(
+              onClick = onOpenQuality,
+              shape = RoundedCornerShape(999.dp),
+              color = tint.copy(alpha = 0.15f),
+              border = BorderStroke(1.dp, tint.copy(alpha = 0.45f)),
+              modifier = Modifier.testTag("video_quality_btn_${post.externalId}"),
+            ) {
+              Text(
+                text = "$badgeText ▾",
+                style = MaterialTheme.typography.labelSmall,
+                fontWeight = FontWeight.Bold,
+                color = tint,
+                modifier = Modifier.padding(horizontal = 8.dp, vertical = 3.dp),
+              )
+            }
+          }
+          if (isDownloaded) {
+            StatusPillBadge(text = stringResource(R.string.scan_downloaded_badge), tint = colors.successEmerald)
+          }
         }
       }
       Surface(

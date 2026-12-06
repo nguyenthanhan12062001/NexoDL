@@ -22,6 +22,8 @@ import com.example.extractor.ExtractorRegistry
 import com.example.extractor.LogLevel
 import com.example.extractor.MediaType
 import com.example.extractor.PlatformType
+import com.example.extractor.VideoQualityPreset
+import com.example.extractor.VideoQualitySelector
 import java.io.IOException
 import java.net.SocketTimeoutException
 import java.net.UnknownHostException
@@ -293,12 +295,23 @@ class DownloadEngine(
           val extractor = extractorRegistry.get(PlatformType.fromId(task.platformId))
           if (extractor != null && task.sourcePageUrl.isNotBlank()) {
             liveBus.log(LogLevel.INFO, "Refreshing download URL for ${task.externalId}…")
-            val refreshed = extractor.refreshDownloadUrls(task.sourcePageUrl, task.preferHd)
+            val wantsHighQuality = task.preferHd || task.targetShortSide >= 1000 || task.targetFps >= 50
+            val refreshed = extractor.refreshDownloadUrls(task.sourcePageUrl, wantsHighQuality)
+            val matched =
+              VideoQualitySelector.pickClosestMatch(
+                options = refreshed.qualityOptions,
+                targetHeight = task.targetShortSide,
+                targetFps = task.targetFps,
+                targetCodec = task.targetCodec,
+                preset = if (wantsHighQuality) VideoQualityPreset.BEST_AVAILABLE else VideoQualityPreset.SD_DATA_SAVER,
+              )
             task = task.copy(
-              downloadUrlHd = refreshed.downloadUrlHd,
+              downloadUrlHd = matched?.url ?: refreshed.downloadUrlHd,
               downloadUrlSd = refreshed.downloadUrlSd,
               audioUrl = refreshed.audioUrl,
               slideImageUrlsJoined = refreshed.slideImageUrls.joinToString("\n"),
+              fallbackUrlsJoined = matched?.fallbackUrls?.joinToString("\n").orEmpty(),
+              selectedQualityLabel = matched?.shortBadgeText ?: task.selectedQualityLabel,
             )
           }
         }
@@ -357,23 +370,33 @@ class DownloadEngine(
           }
 
           else -> {
-            val videoSource =
-              (if (task.preferHd) task.downloadUrlHd else task.downloadUrlSd)
-                .ifBlank { task.downloadUrlSd.ifBlank { task.downloadUrlHd } }
-            if (videoSource.isBlank()) {
+            val primarySource =
+              if (task.targetShortSide > 0 || task.selectedQualityLabel.isNotBlank()) {
+                task.downloadUrlHd.ifBlank { task.downloadUrlSd }
+              } else {
+                (if (task.preferHd) task.downloadUrlHd else task.downloadUrlSd)
+                  .ifBlank { task.downloadUrlSd.ifBlank { task.downloadUrlHd } }
+              }
+            if (primarySource.isBlank()) {
               throw ExtractorException.Permanent("Video stream unavailable or removed")
             }
-            val saved = downloadBinaryToMediaStore(
-              task = task,
-              url = videoSource,
-              fileName = "${task.externalId}_${storageHelper.sanitizeFileName(task.title)}.mp4",
-              mimeType = "video/mp4",
-              mediaType = MediaType.VIDEO,
-              orgMode = orgMode,
-              partKey = "main",
-              customTreeUri = customTreeUri,
-              customFolderLabel = customFolderLabel,
-            )
+            val candidateUrls =
+              (listOf(primarySource) +
+                task.fallbackUrlsJoined.lines().map { it.trim() }.filter { it.startsWith("http", ignoreCase = true) } +
+                listOfNotNull(task.downloadUrlSd.takeIf { it.startsWith("http", ignoreCase = true) && it != primarySource }))
+                .distinct()
+            val saved =
+              downloadWithMirrorFallback(
+                task = task,
+                candidateUrls = candidateUrls,
+                fileName = "${task.externalId}_${storageHelper.sanitizeFileName(task.title)}.mp4",
+                mimeType = "video/mp4",
+                mediaType = MediaType.VIDEO,
+                orgMode = orgMode,
+                partKey = "main",
+                customTreeUri = customTreeUri,
+                customFolderLabel = customFolderLabel,
+              )
             recordSavedMedia(task, saved, MediaType.VIDEO)
 
             if (task.audioMode == AudioMode.VIDEO_PLUS_MP3 && task.audioUrl.isNotBlank()) {
@@ -480,6 +503,48 @@ class DownloadEngine(
         delay(waitMs)
       }
     }
+  }
+
+  private suspend fun downloadWithMirrorFallback(
+    task: DownloadTaskEntity,
+    candidateUrls: List<String>,
+    fileName: String,
+    mimeType: String,
+    mediaType: MediaType,
+    orgMode: FolderOrganizationMode,
+    partKey: String = "main",
+    customTreeUri: String = "",
+    customFolderLabel: String = "",
+  ): SavedFileResult {
+    var lastError: Exception? = null
+    for ((idx, candidateUrl) in candidateUrls.withIndex()) {
+      try {
+        return downloadBinaryToMediaStore(
+          task = task,
+          url = candidateUrl,
+          fileName = fileName,
+          mimeType = mimeType,
+          mediaType = mediaType,
+          orgMode = orgMode,
+          partKey = partKey,
+          customTreeUri = customTreeUri,
+          customFolderLabel = customFolderLabel,
+        )
+      } catch (e: CancellationException) {
+        throw e
+      } catch (e: ExtractorException.NoInternet) {
+        throw e
+      } catch (e: ExtractorException.Permanent) {
+        if (idx == candidateUrls.lastIndex) throw e
+        lastError = e
+      } catch (e: Exception) {
+        lastError = e
+        if (idx < candidateUrls.lastIndex) {
+          liveBus.log(LogLevel.INFO, "Trying mirror CDN #${idx + 2} for ${task.externalId}…")
+        }
+      }
+    }
+    throw (lastError ?: ExtractorException.Retryable("All stream mirrors failed"))
   }
 
   private suspend fun downloadBinaryToMediaStore(

@@ -64,6 +64,7 @@ import com.example.ui.LocaleHelper
 import com.example.ui.MainTab
 import com.example.ui.NexoViewModel
 import com.example.ui.components.AdvancedSettingsSheet
+import com.example.ui.components.BatchQualityPickerSheet
 import com.example.ui.components.CaptchaVerificationDialog
 import com.example.ui.components.ChannelRulesSheet
 import com.example.ui.components.FeatureDiscoverySpotlight
@@ -71,6 +72,7 @@ import com.example.ui.components.FirstLaunchOnboardingOverlay
 import com.example.ui.components.LiveActivityDock
 import com.example.ui.components.LiveLogBottomSheet
 import com.example.ui.components.UpdateAvailableDialog
+import com.example.ui.components.VideoQualityPickerSheet
 import com.example.update.GitHubUpdateChecker
 import com.example.update.UpdateNotificationHelper
 import com.example.ui.screens.ChannelsScreen
@@ -301,6 +303,7 @@ private fun NexoRootContent(viewModel: NexoViewModel) {
               viewMode = prefs.viewLayoutMode,
               downloadedIds = downloadedMediaKeys,
               isChannelSaved = currentChannelSaved,
+              defaultQualityPreset = prefs.qualityPreset,
               clipboardSuggestion = clipboardSuggestion,
               onAcceptClipboard = { viewModel.acceptClipboardSuggestion(autoScan = true) },
               onDismissClipboard = viewModel::dismissClipboardSuggestion,
@@ -338,6 +341,8 @@ private fun NexoRootContent(viewModel: NexoViewModel) {
                   }
                 }
               },
+              onOpenQualityPicker = viewModel::openQualityPicker,
+              onOpenBatchQualitySheet = viewModel::openBatchQualitySheet,
               onDownloadSelected = {
                 requestNotifIfNeeded()
                 viewModel.enqueueSelectedVideos()
@@ -455,6 +460,7 @@ private fun NexoRootContent(viewModel: NexoViewModel) {
         onConcurrentChange = viewModel::setConcurrentDownloads,
         onDelayChange = viewModel::setScanDelayMs,
         onPreferHdChange = viewModel::setPreferHd,
+        onQualityPresetChange = viewModel::setQualityPreset,
         onSaveMp3Change = viewModel::setSaveAudioMp3,
         onFolderOrgChange = viewModel::setFolderOrganization,
         onLanguageChange = viewModel::setLanguage,
@@ -482,6 +488,41 @@ private fun NexoRootContent(viewModel: NexoViewModel) {
         onDismiss = { editingChannelRules = null },
         onSave = viewModel::updateChannelRules,
       )
+    }
+
+    scannerState.activeQualitySheetPostId?.let { activePostId ->
+      scannerState.videos.firstOrNull { it.externalId == activePostId }?.let { activePost ->
+        VideoQualityPickerSheet(
+          post = activePost,
+          currentSelection = scannerState.selectedQualityByPostId[activePostId],
+          defaultPreset = prefs.qualityPreset,
+          isProbing = scannerState.probingQualityPostIds.contains(activePostId),
+          onDismiss = viewModel::dismissQualityPicker,
+          onUnlockNativeQualities = { viewModel.unlockNativeQualitiesInBrowser(activePost) },
+          onApplyQuality = { option -> viewModel.selectPostQuality(activePostId, option) },
+          onDownloadNow = { option ->
+            requestNotifIfNeeded()
+            viewModel.downloadSinglePostWithQuality(activePost, option)
+          },
+        )
+      }
+    }
+
+    if (scannerState.showBatchQualitySheet) {
+      val selectedPosts = scannerState.videos.filter { scannerState.selectedIds.contains(it.externalId) }
+      if (selectedPosts.isNotEmpty()) {
+        BatchQualityPickerSheet(
+          selectedPosts = selectedPosts,
+          activePreset = prefs.qualityPreset,
+          selectedQualityByPostId = scannerState.selectedQualityByPostId,
+          onSelectPreset = viewModel::applyBatchQualityPreset,
+          onEditPostQuality = { post ->
+            viewModel.dismissBatchQualitySheet()
+            viewModel.openQualityPicker(post)
+          },
+          onDismiss = viewModel::dismissBatchQualitySheet,
+        )
+      }
     }
 
     CaptchaVerificationDialog(

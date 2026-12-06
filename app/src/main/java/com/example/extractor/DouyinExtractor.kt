@@ -343,19 +343,55 @@ class DouyinExtractor(
       }
     }
 
-    var bitrateHdUrl = ""
-    var bestBitrate = -1L
+    val defaultWidth = video.optInt("width", 0)
+    val defaultHeight = video.optInt("height", 0)
+    val defaultFps = video.optInt("fps", video.optInt("FPS", 0))
+    val defaultRatio = video.optString("ratio", "")
+
+    val rawQualities = mutableListOf<VideoQualityOption>()
     val bitRateArr = video.optJSONArray("bit_rate") ?: video.optJSONArray("bitRate")
     if (bitRateArr != null) {
       for (i in 0 until bitRateArr.length()) {
         val br = bitRateArr.optJSONObject(i) ?: continue
         val rate = br.optLong("bit_rate", br.optLong("bitRate", 0L))
         val playAddr = br.optJSONObject("play_addr") ?: br.optJSONObject("playAddr")
-        val candidate = firstUrlFromUrlHolder(playAddr)
-        if (candidate.startsWith("http") && rate >= bestBitrate) {
-          bestBitrate = rate
-          bitrateHdUrl = normalizeWatermarkFreeUrl(candidate)
-        }
+        val urls = allUrlsFromUrlHolder(playAddr).map { normalizeWatermarkFreeUrl(it) }
+        if (urls.isEmpty()) continue
+
+        val w = playAddr?.optInt("width", 0)?.takeIf { it > 0 } ?: playAddr?.optInt("Width", 0)?.takeIf { it > 0 } ?: defaultWidth
+        val h = playAddr?.optInt("height", 0)?.takeIf { it > 0 } ?: playAddr?.optInt("Height", 0)?.takeIf { it > 0 } ?: defaultHeight
+        val gearName = br.optString("gear_name", br.optString("GearName", ""))
+        val urlKey = playAddr?.optString("url_key", playAddr.optString("UrlKey", "")).orEmpty()
+        val fps =
+          br.optInt("FPS", 0).takeIf { it > 0 }
+            ?: br.optInt("fps", 0).takeIf { it > 0 }
+            ?: VideoQualitySelector.extractFpsFromText(gearName).takeIf { it > 0 }
+            ?: VideoQualitySelector.extractFpsFromText(urlKey).takeIf { it > 0 }
+            ?: defaultFps
+        val dataSize = playAddr?.optLong("data_size", 0L)?.takeIf { it > 0L } ?: playAddr?.optLong("DataSize", 0L) ?: 0L
+        val codec =
+          VideoQualitySelector.normalizeCodecLabel(
+            rawCodec = br.optString("codec_type", br.optString("CodecType", "")),
+            isByteVc1 = br.optInt("is_bytevc1", br.optInt("isByteVc1", -1)),
+            hintText = "$gearName $urlKey",
+          )
+        val resLabel = VideoQualitySelector.resolveResolutionLabel(w, h, "$gearName $urlKey $defaultRatio")
+        rawQualities.add(
+          VideoQualityOption(
+            id = "dy_br_${i}_${resLabel}_${fps}_${codec.ifBlank { "std" }}",
+            resolutionLabel = resLabel,
+            width = w,
+            height = h,
+            fps = fps,
+            bitrate = rate,
+            dataSizeBytes = dataSize,
+            codec = codec,
+            gearName = gearName,
+            url = urls.first(),
+            fallbackUrls = urls.drop(1),
+            hasDetailedMetadata = w > 0 || h > 0 || fps > 0 || rate > 0L,
+          )
+        )
       }
     }
 
@@ -370,8 +406,26 @@ class DouyinExtractor(
           .ifBlank { video.optString("downloadAddr", "") }
       )
 
-    val hdUrl = bitrateHdUrl.ifBlank { playAddrUrl }.ifBlank { downloadAddrUrl }
-    val sdUrl = playAddrUrl.ifBlank { downloadAddrUrl }.ifBlank { hdUrl }
+    if (playAddrUrl.startsWith("http") && rawQualities.none { it.url == playAddrUrl }) {
+      val resLabel = VideoQualitySelector.resolveResolutionLabel(defaultWidth, defaultHeight, defaultRatio)
+      rawQualities.add(
+        VideoQualityOption(
+          id = "dy_play_$resLabel",
+          resolutionLabel = resLabel,
+          width = defaultWidth,
+          height = defaultHeight,
+          fps = defaultFps,
+          url = playAddrUrl,
+          hasDetailedMetadata = defaultWidth > 0 || defaultHeight > 0 || defaultFps > 0,
+        )
+      )
+    }
+
+    val sortedQualities = VideoQualitySelector.sortAndDedupe(rawQualities)
+    val hdUrl = sortedQualities.firstOrNull()?.url ?: playAddrUrl.ifBlank { downloadAddrUrl }
+    val sdUrl =
+      VideoQualitySelector.pickByPreset(sortedQualities, VideoQualityPreset.SD_DATA_SAVER)?.url
+        ?: playAddrUrl.ifBlank { downloadAddrUrl }.ifBlank { hdUrl }
 
     val cover =
       firstUrlFromUrlHolder(video.optJSONObject("cover"))
@@ -409,7 +463,19 @@ class DouyinExtractor(
       durationSec = durationSec,
       viewCount = viewCount,
       createdAtEpochSec = item.optLong("create_time", item.optLong("createTime", 0L)),
+      qualityOptions = sortedQualities,
     )
+  }
+
+  private fun allUrlsFromUrlHolder(obj: JSONObject?): List<String> {
+    if (obj == null) return emptyList()
+    val arr = obj.optJSONArray("url_list") ?: obj.optJSONArray("urlList") ?: obj.optJSONArray("UrlList") ?: return emptyList()
+    val result = mutableListOf<String>()
+    for (i in 0 until arr.length()) {
+      val s = arr.optString(i, "").trim()
+      if (s.startsWith("http", ignoreCase = true)) result.add(s)
+    }
+    return result
   }
 
   private fun firstUrlFromUrlHolder(obj: JSONObject?): String {

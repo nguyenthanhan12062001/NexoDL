@@ -254,4 +254,29 @@
     <string name="settings_reset_folder">Đặt mặc định</string>
     <string name="settings_folder_updated">Đã đổi thư mục lưu sang: %1$s</string>
     <string name="settings_folder_reset">Đã khôi phục thư mục lưu mặc định</string>
+
+    <!-- Chọn chất lượng từng video (4K / 120fps / Preset) -->
+    <string name="quality_preset_title">Chất lượng video mặc định</string>
+    <string name="quality_preset_best_short">Tốt nhất</string>
+    <string name="quality_preset_1080p_short">1080p</string>
+    <string name="quality_preset_720p_short">720p</string>
+    <string name="quality_preset_sd_short">SD</string>
+    <string name="quality_preset_best">Tốt nhất (4K / 120fps)</string>
+    <string name="quality_preset_1080p">Full HD (1080p)</string>
+    <string name="quality_preset_720p">HD (720p)</string>
+    <string name="quality_preset_sd">Tiết kiệm dung lượng (SD)</string>
+    <string name="quality_sheet_title">Chọn chất lượng video</string>
+    <string name="quality_probing_streams">Đang kiểm tra các luồng 4K / 120fps / HD…</string>
+    <string name="quality_native_hint">Danh sách hiện tại chỉ có luồng web API (tối đa 1080p). Mở trang gốc để nạp luồng 4K hoặc 120fps nếu video có hỗ trợ.</string>
+    <string name="quality_load_native_browser">Nạp luồng gốc 4K / 120fps</string>
+    <string name="quality_no_streams_yet">Chưa tìm thấy luồng video khả dụng cho mục này.</string>
+    <string name="quality_apply_choice">Áp dụng</string>
+    <string name="quality_download_now">Tải ngay</string>
+    <string name="batch_quality_title">Chất lượng tải hàng loạt</string>
+    <string name="batch_quality_subtitle">Đã chọn %1$d mục • Chạm vào từng video để chỉnh riêng</string>
+    <string name="batch_quality_per_video_hint">Chạm một video bên dưới để chọn độ phân giải, FPS hoặc codec riêng:</string>
+    <string name="batch_quality_customized">Đã tùy chỉnh chất lượng riêng</string>
+    <string name="batch_quality_using_preset">Đang dùng cấu hình mặc định</string>
+    <string name="quality_choose_short">Chất lượng</string>
+    <string name="quality_custom_count_short">%1$d tùy chỉnh</string>
 </resources>

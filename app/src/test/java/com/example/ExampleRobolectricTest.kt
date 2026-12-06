@@ -1038,6 +1038,139 @@ class ExampleRobolectricTest {
     assertEquals("", reset.customDownloadFolderLabel)
   }
 
+  @Test
+  fun tikTok4kAnd120fpsBitrateInfoExtractsSortsAndSelectsPerVideo() = runTest {
+    val tikTok = TikTokExtractor(OkHttpClient(), CookieVault(context))
+    val rehydration4k120fps =
+      org.json.JSONObject(
+        """
+        {
+          "__DEFAULT_SCOPE__": {
+            "webapp.video-detail": {
+              "itemInfo": {
+                "itemStruct": {
+                  "id": "7499990001",
+                  "desc": "4K 120fps Edit",
+                  "createTime": 1735000000,
+                  "author": {"uniqueId": "anime.edits"},
+                  "video": {
+                    "duration": 24,
+                    "cover": "https://cdn.example.com/cover4k.jpg",
+                    "bitrateInfo": [
+                      {
+                        "GearName": "adapt_720p_30fps",
+                        "Bitrate": 2100000,
+                        "CodecType": "h264",
+                        "FPS": 30,
+                        "PlayAddr": {
+                          "Width": 720,
+                          "Height": 1280,
+                          "DataSize": 6300000,
+                          "UrlList": ["https://cdn.example.com/720p.mp4"]
+                        }
+                      },
+                      {
+                        "GearName": "normal_1080p_60fps",
+                        "Bitrate": 6500000,
+                        "CodecType": "bytevc1",
+                        "FPS": 60,
+                        "PlayAddr": {
+                          "Width": 1080,
+                          "Height": 1920,
+                          "DataSize": 19500000,
+                          "UrlList": ["https://cdn.example.com/1080p60.mp4"]
+                        }
+                      },
+                      {
+                        "GearName": "bytevc1_2160p_120fps",
+                        "Bitrate": 24000000,
+                        "CodecType": "bytevc1",
+                        "is_bytevc1": 1,
+                        "FPS": 120,
+                        "PlayAddr": {
+                          "Width": 2160,
+                          "Height": 3840,
+                          "DataSize": 72000000,
+                          "UrlList": [
+                            "https://cdn.example.com/4k120.mp4",
+                            "https://cdn2.example.com/4k120.mp4"
+                          ]
+                        }
+                      }
+                    ]
+                  },
+                  "music": {"playUrl": "https://cdn.example.com/audio.mp3"},
+                  "stats": {"playCount": 1200000}
+                }
+              }
+            }
+          }
+        }
+        """.trimIndent()
+      )
+
+    val post =
+      tikTok.parseUniversalVideoData(
+        rehydration4k120fps,
+        "https://www.tiktok.com/@anime.edits/video/7499990001",
+      )
+    assertNotNull(post)
+    val options = post!!.qualityOptions
+    assertEquals(3, options.size)
+
+    // Best stream sorted first: 4K 120fps HEVC with CDN fallback mirror
+    assertEquals("4K", options[0].resolutionLabel)
+    assertEquals(2160, options[0].shortSide)
+    assertEquals(120, options[0].fps)
+    assertEquals("HEVC", options[0].codec)
+    assertEquals("4K 120fps", options[0].shortBadgeText)
+    assertEquals("https://cdn.example.com/4k120.mp4", options[0].url)
+    assertEquals(listOf("https://cdn2.example.com/4k120.mp4"), options[0].fallbackUrls)
+    assertTrue(options[0].isUltraHd)
+    assertTrue(options[0].isHighFps)
+
+    // Preset & closest match selection
+    val best = com.example.extractor.VideoQualitySelector.pickByPreset(options, com.example.extractor.VideoQualityPreset.BEST_AVAILABLE)
+    val hd1080 = com.example.extractor.VideoQualitySelector.pickByPreset(options, com.example.extractor.VideoQualityPreset.HD_1080P)
+    val hd720 = com.example.extractor.VideoQualitySelector.pickByPreset(options, com.example.extractor.VideoQualityPreset.HD_720P)
+    assertEquals("4K 120fps", best?.shortBadgeText)
+    assertEquals("1080p 60fps", hd1080?.shortBadgeText)
+    assertEquals("720p", hd720?.shortBadgeText)
+
+    val matched =
+      com.example.extractor.VideoQualitySelector.pickClosestMatch(
+        options = options,
+        targetHeight = 1080,
+        targetFps = 60,
+        targetCodec = "HEVC",
+      )
+    assertEquals("https://cdn.example.com/1080p60.mp4", matched?.url)
+
+    // Persist per-video quality choice into Room DownloadTaskEntity
+    repository.enqueuePosts(
+      posts = listOf(post),
+      preferHd = true,
+      audioMode = AudioMode.KEEP_ORIGINAL,
+      qualityPreset = com.example.extractor.VideoQualityPreset.HD_720P,
+      selectedQualityByPostId = mapOf(post.externalId to options[0]),
+    )
+    val savedTask = db.downloadTaskDao().getById("tiktok:7499990001")!!
+    assertEquals("4K 120fps", savedTask.selectedQualityLabel)
+    assertEquals(2160, savedTask.targetShortSide)
+    assertEquals(120, savedTask.targetFps)
+    assertEquals("HEVC", savedTask.targetCodec)
+    assertEquals("https://cdn.example.com/4k120.mp4", savedTask.downloadUrlHd)
+    assertEquals("https://cdn2.example.com/4k120.mp4", savedTask.fallbackUrlsJoined)
+
+    // Quality preset preference persists in DataStore
+    val prefsRepo = UserPreferencesRepository(context)
+    prefsRepo.setQualityPreset(com.example.extractor.VideoQualityPreset.HD_1080P)
+    assertEquals(
+      com.example.extractor.VideoQualityPreset.HD_1080P,
+      prefsRepo.preferences.first().qualityPreset,
+    )
+  }
+
   private fun samplePost(id: String, title: String) =
     MediaPost(
       platform = PlatformType.TIKTOK,

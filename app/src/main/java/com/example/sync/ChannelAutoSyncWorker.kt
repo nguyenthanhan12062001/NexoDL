@@ -176,6 +176,7 @@ class ChannelAutoSyncWorker(
               posts = filtered,
               preferHd = channel.preferHd,
               audioMode = channel.audioMode,
+              qualityPreset = channel.qualityPreset,
             )
           totalQueued += queued
         }

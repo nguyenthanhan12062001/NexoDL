@@ -66,6 +66,7 @@ import com.example.data.local.AudioMode
 import com.example.data.local.AutoSyncFrequency
 import com.example.data.local.FolderOrganizationMode
 import com.example.data.local.SavedChannelEntity
+import com.example.extractor.VideoQualityPreset
 import com.example.ui.theme.NexoSpacing
 import com.example.ui.theme.NexoTheme
 import com.example.update.AppUpdateInfo
@@ -85,6 +86,7 @@ fun ChannelRulesSheet(
   var minDurText by remember(channel.id) { mutableStateOf(channel.minDurationSec.toString()) }
   var minViewsText by remember(channel.id) { mutableStateOf(channel.minViews.toString()) }
   var preferHd by remember(channel.id) { mutableStateOf(channel.preferHd) }
+  var qualityPreset by remember(channel.id) { mutableStateOf(channel.qualityPreset) }
   var audioMode by remember(channel.id) { mutableStateOf(channel.audioMode) }
 
   ModalBottomSheet(
@@ -143,13 +145,23 @@ fun ChannelRulesSheet(
         Switch(checked = autoNew, onCheckedChange = { autoNew = it })
       }
 
-      Row(
-        modifier = Modifier.fillMaxWidth(),
-        verticalAlignment = Alignment.CenterVertically,
-        horizontalArrangement = Arrangement.SpaceBetween,
+      Text(stringResource(R.string.quality_preset_title), style = MaterialTheme.typography.labelLarge, color = colors.textSecondary)
+      FlowRow(
+        horizontalArrangement = Arrangement.spacedBy(8.dp),
+        verticalArrangement = Arrangement.spacedBy(6.dp),
       ) {
-        Text(stringResource(R.string.rules_prefer_hd), style = MaterialTheme.typography.bodyLarge, color = colors.textPrimary)
-        Switch(checked = preferHd, onCheckedChange = { preferHd = it })
+        VideoQualityPreset.entries.forEach { preset ->
+          FilterChip(
+            selected = qualityPreset == preset,
+            onClick = {
+              qualityPreset = preset
+              preferHd = preset != VideoQualityPreset.SD_DATA_SAVER
+            },
+            label = { Text(preset.localizedLabel(), style = MaterialTheme.typography.labelSmall) },
+            colors = FilterChipDefaults.filterChipColors(selectedContainerColor = colors.primary),
+            modifier = Modifier.testTag("rules_quality_${preset.code}"),
+          )
+        }
       }
 
       OutlinedTextField(
@@ -200,6 +212,7 @@ fun ChannelRulesSheet(
               minDurationSec = minDurText.toIntOrNull() ?: 0,
               minViews = minViewsText.toLongOrNull() ?: 0L,
               preferHd = preferHd,
+              qualityPreset = qualityPreset,
               audioMode = audioMode,
             )
           )
@@ -221,6 +234,7 @@ fun AdvancedSettingsSheet(
   onConcurrentChange: (Int) -> Unit,
   onDelayChange: (Long) -> Unit,
   onPreferHdChange: (Boolean) -> Unit,
+  onQualityPresetChange: (VideoQualityPreset) -> Unit = {},
   onSaveMp3Change: (Boolean) -> Unit,
   onFolderOrgChange: (FolderOrganizationMode) -> Unit,
   onLanguageChange: (AppLanguage) -> Unit,
@@ -325,13 +339,20 @@ fun AdvancedSettingsSheet(
           }
         }
 
-        Row(
-          modifier = Modifier.fillMaxWidth(),
-          verticalAlignment = Alignment.CenterVertically,
-          horizontalArrangement = Arrangement.SpaceBetween,
+        Text(stringResource(R.string.quality_preset_title), style = MaterialTheme.typography.labelLarge, color = colors.textSecondary)
+        FlowRow(
+          horizontalArrangement = Arrangement.spacedBy(8.dp),
+          verticalArrangement = Arrangement.spacedBy(6.dp),
         ) {
-          Text(stringResource(R.string.rules_prefer_hd), style = MaterialTheme.typography.bodyMedium, color = colors.textPrimary, modifier = Modifier.weight(1f))
-          Switch(checked = prefs.preferHd, onCheckedChange = onPreferHdChange)
+          VideoQualityPreset.entries.forEach { preset ->
+            FilterChip(
+              selected = prefs.qualityPreset == preset,
+              onClick = { onQualityPresetChange(preset) },
+              label = { Text(preset.localizedLabel(), style = MaterialTheme.typography.labelSmall) },
+              colors = FilterChipDefaults.filterChipColors(selectedContainerColor = colors.primary),
+              modifier = Modifier.testTag("settings_quality_${preset.code}"),
+            )
+          }
         }
 
         Row(

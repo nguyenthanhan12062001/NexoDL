@@ -11,8 +11,12 @@ import com.example.data.local.SavedChannelEntity
 import com.example.download.MediaStorageHelper
 import com.example.extractor.ErrorKind
 import com.example.extractor.MediaPost
+import com.example.extractor.MediaType
 import com.example.extractor.PlatformType
 import com.example.extractor.ProfileSummary
+import com.example.extractor.VideoQualityOption
+import com.example.extractor.VideoQualityPreset
+import com.example.extractor.VideoQualitySelector
 import kotlinx.coroutines.flow.Flow
 
 class NexoRepository(
@@ -53,6 +57,7 @@ class NexoRepository(
         minViews = existing?.minViews ?: 0L,
         preferHd = existing?.preferHd ?: true,
         audioMode = existing?.audioMode ?: AudioMode.KEEP_ORIGINAL,
+        qualityPreset = existing?.qualityPreset ?: VideoQualityPreset.BEST_AVAILABLE,
       )
     channelDao.upsert(entity)
   }
@@ -71,11 +76,26 @@ class NexoRepository(
     posts: List<MediaPost>,
     preferHd: Boolean,
     audioMode: AudioMode,
+    qualityPreset: VideoQualityPreset = if (preferHd) VideoQualityPreset.BEST_AVAILABLE else VideoQualityPreset.SD_DATA_SAVER,
+    selectedQualityByPostId: Map<String, VideoQualityOption> = emptyMap(),
   ): Int {
     if (posts.isEmpty()) return 0
     val baseOrder = System.currentTimeMillis()
     val entities =
       posts.mapIndexed { idx, post ->
+        val chosen =
+          selectedQualityByPostId[post.externalId]
+            ?: VideoQualitySelector.pickByPreset(post.qualityOptions, qualityPreset)
+        val effectivePreferHd = chosen != null && chosen.shortSide >= 720 || preferHd
+        val hdUrl = chosen?.url?.takeIf { it.isNotBlank() } ?: post.downloadUrlHd
+        val sdUrl = post.downloadUrlSd.ifBlank { hdUrl }
+        val qualityLabel =
+          when {
+            post.mediaType == MediaType.PHOTO_SLIDE -> "HD"
+            audioMode == AudioMode.MP3_ONLY -> "MP3"
+            chosen != null -> chosen.shortBadgeText
+            else -> if (preferHd) "HD" else "SD"
+          }
         DownloadTaskEntity(
           id = "${post.platform.id}:${post.externalId}",
           platformId = post.platform.id,
@@ -84,8 +104,8 @@ class NexoRepository(
           title = post.title,
           thumbnailUrl = post.thumbnailUrl,
           sourcePageUrl = post.sourcePageUrl,
-          downloadUrlHd = post.downloadUrlHd,
-          downloadUrlSd = post.downloadUrlSd,
+          downloadUrlHd = hdUrl,
+          downloadUrlSd = sdUrl,
           audioUrl = post.audioUrl,
           slideImageUrlsJoined = post.slideImageUrls.joinToString("\n"),
           mediaType = post.mediaType,
@@ -96,8 +116,13 @@ class NexoRepository(
           errorMessage = "",
           retryCount = 0,
           priorityOrder = baseOrder + idx,
-          preferHd = preferHd,
+          preferHd = effectivePreferHd,
           audioMode = audioMode,
+          selectedQualityLabel = qualityLabel,
+          targetShortSide = chosen?.shortSide ?: 0,
+          targetFps = chosen?.fps ?: 0,
+          targetCodec = chosen?.codec.orEmpty(),
+          fallbackUrlsJoined = chosen?.fallbackUrls?.joinToString("\n").orEmpty(),
         )
       }
     taskDao.upsertAll(entities)
@@ -138,6 +163,7 @@ class NexoRepository(
         downloadUrlHd = if (shouldClearUrls) "" else task.downloadUrlHd,
         downloadUrlSd = if (shouldClearUrls) "" else task.downloadUrlSd,
         audioUrl = if (shouldClearUrls) "" else task.audioUrl,
+        fallbackUrlsJoined = if (shouldClearUrls) "" else task.fallbackUrlsJoined,
       )
     )
   }

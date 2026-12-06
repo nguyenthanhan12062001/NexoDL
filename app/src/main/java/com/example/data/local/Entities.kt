@@ -5,6 +5,7 @@ import androidx.room.Index
 import androidx.room.PrimaryKey
 import com.example.extractor.ErrorKind
 import com.example.extractor.MediaType
+import com.example.extractor.VideoQualityPreset
 
 enum class DownloadStatus {
   QUEUED,
@@ -54,6 +55,7 @@ data class SavedChannelEntity(
   val minViews: Long = 0L,
   val preferHd: Boolean = true,
   val audioMode: AudioMode = AudioMode.KEEP_ORIGINAL,
+  val qualityPreset: VideoQualityPreset = VideoQualityPreset.BEST_AVAILABLE,
 )
 
 @Entity(
@@ -87,6 +89,11 @@ data class DownloadTaskEntity(
   val createdAt: Long = System.currentTimeMillis(),
   val preferHd: Boolean = true,
   val audioMode: AudioMode = AudioMode.KEEP_ORIGINAL,
+  val selectedQualityLabel: String = "",
+  val targetShortSide: Int = 0,
+  val targetFps: Int = 0,
+  val targetCodec: String = "",
+  val fallbackUrlsJoined: String = "",
 )
 
 @Entity(

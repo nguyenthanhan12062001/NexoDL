@@ -208,23 +208,99 @@ class TikTokExtractor(
   }.flowOn(Dispatchers.IO)
 
   override suspend fun refreshDownloadUrls(sourcePageUrl: String, preferHd: Boolean): MediaPost {
-    if (System.currentTimeMillis() >= tikwmBlockedUntilMs) {
-      val apiUrl =
-        "https://www.tikwm.com/api/".toHttpUrl().newBuilder()
-          .addQueryParameter("url", sourcePageUrl)
-          .addQueryParameter("hd", if (preferHd) "1" else "0")
-          .build()
-
+    if (preferHd) {
+      var directVerifError: ExtractorException.VerificationRequired? = null
       try {
-        val json = executeJsonGet(apiUrl.toString())
-        val data = json.optJSONObject("data")
-          ?: throw ExtractorException.Permanent("Media data missing or private")
-        return parsePostObject(data, fallbackHandle = data.optJSONObject("author")?.optString("unique_id").orEmpty())
+        val directPost = fetchSinglePostDirectFromTikTok(sourcePageUrl)
+        if (directPost.downloadUrlHd.isNotBlank() || directPost.qualityOptions.isNotEmpty() || directPost.slideImageUrls.isNotEmpty()) {
+          return directPost
+        }
+      } catch (e: ExtractorException.NoInternet) {
+        throw e
+      } catch (e: ExtractorException.VerificationRequired) {
+        directVerifError = e
+      } catch (_: ExtractorException) {
+        // Fall through to tikwm API fallback
+      }
+
+      if (System.currentTimeMillis() >= tikwmBlockedUntilMs) {
+        try {
+          return fetchFromTikwmSingle(sourcePageUrl, preferHd = true)
+        } catch (e: ExtractorException) {
+          if (e is ExtractorException.NoInternet) throw e
+          if (directVerifError != null) throw directVerifError
+          if (e is ExtractorException.Permanent) throw e
+        }
+      }
+      if (directVerifError != null) throw directVerifError
+    } else if (System.currentTimeMillis() >= tikwmBlockedUntilMs) {
+      try {
+        return fetchFromTikwmSingle(sourcePageUrl, preferHd = false)
       } catch (e: ExtractorException) {
         if (e is ExtractorException.Permanent || e is ExtractorException.NoInternet) throw e
       }
     }
     return fetchSinglePostDirectFromTikTok(sourcePageUrl)
+  }
+
+  override suspend fun fetchPostQualities(post: MediaPost): MediaPost {
+    if (post.sourcePageUrl.isBlank()) return post
+    var verifError: ExtractorException.VerificationRequired? = null
+    try {
+      val direct = fetchSinglePostDirectFromTikTok(post.sourcePageUrl)
+      if (direct.qualityOptions.isNotEmpty()) {
+        return post.copy(
+          title = post.title.ifBlank { direct.title },
+          thumbnailUrl = post.thumbnailUrl.ifBlank { direct.thumbnailUrl },
+          downloadUrlHd = direct.downloadUrlHd.ifBlank { post.downloadUrlHd },
+          downloadUrlSd = direct.downloadUrlSd.ifBlank { post.downloadUrlSd },
+          audioUrl = direct.audioUrl.ifBlank { post.audioUrl },
+          slideImageUrls = direct.slideImageUrls.ifEmpty { post.slideImageUrls },
+          durationSec = if (post.durationSec > 0) post.durationSec else direct.durationSec,
+          viewCount = if (post.viewCount > 0L) post.viewCount else direct.viewCount,
+          qualityOptions = direct.qualityOptions,
+        )
+      }
+    } catch (e: ExtractorException.NoInternet) {
+      throw e
+    } catch (e: ExtractorException.VerificationRequired) {
+      verifError = e
+    } catch (_: ExtractorException) {
+      // Fallback to tikwm below if needed
+    }
+
+    if (post.qualityOptions.isEmpty() && System.currentTimeMillis() >= tikwmBlockedUntilMs) {
+      try {
+        val tikwm = fetchFromTikwmSingle(post.sourcePageUrl, preferHd = true)
+        return post.copy(
+          downloadUrlHd = tikwm.downloadUrlHd.ifBlank { post.downloadUrlHd },
+          downloadUrlSd = tikwm.downloadUrlSd.ifBlank { post.downloadUrlSd },
+          audioUrl = tikwm.audioUrl.ifBlank { post.audioUrl },
+          slideImageUrls = tikwm.slideImageUrls.ifEmpty { post.slideImageUrls },
+          durationSec = if (post.durationSec > 0) post.durationSec else tikwm.durationSec,
+          qualityOptions = tikwm.qualityOptions,
+        )
+      } catch (e: ExtractorException) {
+        if (e is ExtractorException.NoInternet) throw e
+      }
+    }
+
+    if (post.qualityOptions.isEmpty() && verifError != null) {
+      throw verifError
+    }
+    return post
+  }
+
+  private suspend fun fetchFromTikwmSingle(sourcePageUrl: String, preferHd: Boolean): MediaPost {
+    val apiUrl =
+      "https://www.tikwm.com/api/".toHttpUrl().newBuilder()
+        .addQueryParameter("url", sourcePageUrl)
+        .addQueryParameter("hd", if (preferHd) "1" else "0")
+        .build()
+    val json = executeJsonGet(apiUrl.toString())
+    val data = json.optJSONObject("data")
+      ?: throw ExtractorException.Permanent("Media data missing or private")
+    return parsePostObject(data, fallbackHandle = data.optJSONObject("author")?.optString("unique_id").orEmpty())
   }
 
   private fun isSingleVideoUrl(input: String): Boolean {
@@ -464,28 +540,118 @@ class TikTokExtractor(
     val music = item.optJSONObject("music") ?: JSONObject()
     val stats = item.optJSONObject("stats") ?: item.optJSONObject("statistics") ?: JSONObject()
 
-    // Check bitrateInfo for highest quality PlayAddr URL when direct playAddr is absent
-    var bitrateUrl = ""
-    val bitrateInfo = video.optJSONArray("bitrateInfo")
+    val videoMetaFps =
+      video.optInt("fps", 0).takeIf { it > 0 }
+        ?: video.optInt("FPS", 0).takeIf { it > 0 }
+        ?: video.optJSONObject("videoMeta")?.optInt("fps", 0)?.takeIf { it > 0 }
+        ?: 0
+    val defaultWidth = video.optInt("width", 0)
+    val defaultHeight = video.optInt("height", 0)
+    val defaultRatio = video.optString("ratio", "")
+
+    val rawQualityOptions = mutableListOf<VideoQualityOption>()
+    val bitrateInfo = video.optJSONArray("bitrateInfo") ?: video.optJSONArray("bit_rate")
     if (bitrateInfo != null && bitrateInfo.length() > 0) {
       for (i in 0 until bitrateInfo.length()) {
         val br = bitrateInfo.optJSONObject(i) ?: continue
         val playAddrObj = br.optJSONObject("PlayAddr") ?: br.optJSONObject("play_addr")
-        val urlList = playAddrObj?.optJSONArray("UrlList") ?: playAddrObj?.optJSONArray("url_list")
-        if (urlList != null && urlList.length() > 0) {
-          val candidate = urlList.optString(0)
-          if (candidate.startsWith("http")) {
-            bitrateUrl = candidate
-            break
-          }
-        }
+        val urls = extractUrlsFromJsonHolder(playAddrObj)
+        if (urls.isEmpty()) continue
+
+        val w =
+          playAddrObj?.optInt("Width", 0)?.takeIf { it > 0 }
+            ?: playAddrObj?.optInt("width", 0)?.takeIf { it > 0 }
+            ?: defaultWidth
+        val h =
+          playAddrObj?.optInt("Height", 0)?.takeIf { it > 0 }
+            ?: playAddrObj?.optInt("height", 0)?.takeIf { it > 0 }
+            ?: defaultHeight
+        val gearName = br.optString("GearName", br.optString("gear_name", ""))
+        val urlKey = playAddrObj?.optString("UrlKey", playAddrObj.optString("url_key", "")).orEmpty()
+        val fps =
+          br.optInt("FPS", 0).takeIf { it > 0 }
+            ?: br.optInt("fps", 0).takeIf { it > 0 }
+            ?: playAddrObj?.optInt("FPS", 0)?.takeIf { it > 0 }
+            ?: playAddrObj?.optInt("fps", 0)?.takeIf { it > 0 }
+            ?: VideoQualitySelector.extractFpsFromText(gearName).takeIf { it > 0 }
+            ?: VideoQualitySelector.extractFpsFromText(urlKey).takeIf { it > 0 }
+            ?: videoMetaFps
+        val bitrate = br.optLong("Bitrate", br.optLong("bit_rate", 0L))
+        val dataSize =
+          playAddrObj?.optLong("DataSize", 0L)?.takeIf { it > 0L }
+            ?: playAddrObj?.optLong("data_size", 0L)
+            ?: 0L
+        val codec =
+          VideoQualitySelector.normalizeCodecLabel(
+            rawCodec = br.optString("CodecType", br.optString("codec_type", "")),
+            isByteVc1 = br.optInt("is_bytevc1", br.optInt("isByteVc1", -1)),
+            hintText = "$gearName $urlKey",
+          )
+        val resLabel = VideoQualitySelector.resolveResolutionLabel(w, h, "$gearName $urlKey $defaultRatio")
+        rawQualityOptions.add(
+          VideoQualityOption(
+            id = "tt_br_${i}_${resLabel}_${fps}_${codec.ifBlank { "std" }}",
+            resolutionLabel = resLabel,
+            width = w,
+            height = h,
+            fps = fps,
+            bitrate = bitrate,
+            dataSizeBytes = dataSize,
+            codec = codec,
+            gearName = gearName,
+            url = urls.first(),
+            fallbackUrls = urls.drop(1),
+            hasDetailedMetadata = true,
+          )
+        )
       }
     }
 
-    val directPlay = video.optString("playAddr", "")
-    val directDownload = video.optString("downloadAddr", "")
-    val hdUrl = bitrateUrl.ifBlank { directPlay }.ifBlank { directDownload }
-    val sdUrl = directPlay.ifBlank { directDownload }.ifBlank { hdUrl }
+    val directPlayUrls = extractDirectVideoFieldUrls(video, "playAddr", "play_addr")
+    val directDownloadUrls = extractDirectVideoFieldUrls(video, "downloadAddr", "download_addr")
+    val directPlay = directPlayUrls.firstOrNull().orEmpty()
+    val directDownload = directDownloadUrls.firstOrNull().orEmpty()
+
+    if (directPlay.isNotBlank() && rawQualityOptions.none { it.url == directPlay }) {
+      val resLabel = VideoQualitySelector.resolveResolutionLabel(defaultWidth, defaultHeight, defaultRatio)
+      val size = video.optLong("size", 0L)
+      rawQualityOptions.add(
+        VideoQualityOption(
+          id = "tt_direct_play_$resLabel",
+          resolutionLabel = resLabel,
+          width = defaultWidth,
+          height = defaultHeight,
+          fps = videoMetaFps,
+          bitrate = video.optLong("bitrate", 0L),
+          dataSizeBytes = size,
+          codec = VideoQualitySelector.normalizeCodecLabel(video.optString("codecType", ""), -1, video.optString("format", "")),
+          url = directPlay,
+          fallbackUrls = directPlayUrls.drop(1),
+          hasDetailedMetadata = defaultWidth > 0 || defaultHeight > 0 || videoMetaFps > 0,
+        )
+      )
+    }
+    if (rawQualityOptions.isEmpty() && directDownload.isNotBlank()) {
+      val resLabel = VideoQualitySelector.resolveResolutionLabel(defaultWidth, defaultHeight, defaultRatio)
+      rawQualityOptions.add(
+        VideoQualityOption(
+          id = "tt_direct_dl_$resLabel",
+          resolutionLabel = resLabel,
+          width = defaultWidth,
+          height = defaultHeight,
+          fps = videoMetaFps,
+          url = directDownload,
+          fallbackUrls = directDownloadUrls.drop(1),
+          hasDetailedMetadata = defaultWidth > 0 || defaultHeight > 0 || videoMetaFps > 0,
+        )
+      )
+    }
+
+    val sortedQualities = VideoQualitySelector.sortAndDedupe(rawQualityOptions)
+    val hdUrl = sortedQualities.firstOrNull()?.url ?: directPlay.ifBlank { directDownload }
+    val sdUrl =
+      VideoQualitySelector.pickByPreset(sortedQualities, VideoQualityPreset.SD_DATA_SAVER)?.url
+        ?: directPlay.ifBlank { directDownload }.ifBlank { hdUrl }
     val cover =
       video.optString("cover", "")
         .ifBlank { video.optString("originCover", "") }
@@ -523,7 +689,36 @@ class TikTokExtractor(
       durationSec = video.optInt("duration", 0),
       viewCount = viewCount,
       createdAtEpochSec = item.optLong("createTime", 0L),
+      qualityOptions = sortedQualities,
     )
+  }
+
+  private fun extractUrlsFromJsonHolder(obj: JSONObject?): List<String> {
+    if (obj == null) return emptyList()
+    val arr = obj.optJSONArray("UrlList") ?: obj.optJSONArray("url_list") ?: obj.optJSONArray("urlList") ?: return emptyList()
+    val result = mutableListOf<String>()
+    for (i in 0 until arr.length()) {
+      val s = arr.optString(i, "").trim()
+      if (s.startsWith("http", ignoreCase = true)) {
+        result.add(s)
+      }
+    }
+    return result
+  }
+
+  private fun extractDirectVideoFieldUrls(video: JSONObject, vararg keys: String): List<String> {
+    for (key in keys) {
+      val obj = video.optJSONObject(key)
+      if (obj != null) {
+        val urls = extractUrlsFromJsonHolder(obj)
+        if (urls.isNotEmpty()) return urls
+      }
+      val str = video.optString(key, "").trim()
+      if (str.startsWith("http", ignoreCase = true) && !str.startsWith("{")) {
+        return listOf(str)
+      }
+    }
+    return emptyList()
   }
 
   override fun parseWebViewPayload(
@@ -707,8 +902,36 @@ class TikTokExtractor(
       }
     }
     val mediaType = if (slideImages.isNotEmpty()) MediaType.PHOTO_SLIDE else MediaType.VIDEO
-    val hdUrl = obj.optString("hdplay", "").ifBlank { obj.optString("play", "") }
-    val sdUrl = obj.optString("play", "").ifBlank { hdUrl }
+    val hdPlayUrl = obj.optString("hdplay", "").trim()
+    val playUrl = obj.optString("play", "").trim()
+    val hdUrl = hdPlayUrl.ifBlank { playUrl }
+    val sdUrl = playUrl.ifBlank { hdUrl }
+    val hdSize = obj.optLong("hd_size", 0L)
+    val sdSize = obj.optLong("size", 0L)
+    val tikwmQualities = buildList {
+      if (hdPlayUrl.startsWith("http", ignoreCase = true)) {
+        add(
+          VideoQualityOption(
+            id = "tikwm_hd",
+            resolutionLabel = "HD",
+            dataSizeBytes = hdSize,
+            url = hdPlayUrl,
+            hasDetailedMetadata = false,
+          )
+        )
+      }
+      if (playUrl.startsWith("http", ignoreCase = true) && playUrl != hdPlayUrl) {
+        add(
+          VideoQualityOption(
+            id = "tikwm_sd",
+            resolutionLabel = "SD",
+            dataSizeBytes = sdSize,
+            url = playUrl,
+            hasDetailedMetadata = false,
+          )
+        )
+      }
+    }
     val musicUrl = obj.optString("music", "")
     val cover = obj.optString("cover", obj.optString("origin_cover", ""))
     val title = obj.optString("title", "").ifBlank { "TikTok $videoId" }
@@ -729,6 +952,7 @@ class TikTokExtractor(
       durationSec = obj.optInt("duration", 0),
       viewCount = obj.optLong("play_count", 0L),
       createdAtEpochSec = obj.optLong("create_time", 0L),
+      qualityOptions = tikwmQualities,
     )
   }
 

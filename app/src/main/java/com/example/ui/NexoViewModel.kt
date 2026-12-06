@@ -36,10 +36,14 @@ import com.example.extractor.ErrorKind
 import com.example.extractor.ExtractorRegistry
 import com.example.extractor.LogLevel
 import com.example.extractor.MediaPost
+import com.example.extractor.MediaType
 import com.example.extractor.PlatformType
 import com.example.extractor.ProfileSummary
 import com.example.extractor.ScanEvent
 import com.example.extractor.ScanMode
+import com.example.extractor.VideoQualityOption
+import com.example.extractor.VideoQualityPreset
+import com.example.extractor.VideoQualitySelector
 import com.example.sync.ChannelRuleFilter
 import com.example.sync.ChannelSyncScheduler
 import kotlinx.coroutines.Dispatchers
@@ -88,6 +92,10 @@ data class ScannerUiState(
   val profile: ProfileSummary? = null,
   val videos: List<MediaPost> = emptyList(),
   val selectedIds: Set<String> = emptySet(),
+  val selectedQualityByPostId: Map<String, VideoQualityOption> = emptyMap(),
+  val probingQualityPostIds: Set<String> = emptySet(),
+  val activeQualitySheetPostId: String? = null,
+  val showBatchQualitySheet: Boolean = false,
   val errorMessage: String? = null,
   val lastResumeCursor: String = "0",
 )
@@ -382,6 +390,10 @@ class NexoViewModel(
           profile = null,
           videos = emptyList(),
           selectedIds = emptySet(),
+          selectedQualityByPostId = emptyMap(),
+          probingQualityPostIds = emptySet(),
+          activeQualitySheetPostId = null,
+          showBatchQualitySheet = false,
           errorMessage = null,
           lastResumeCursor = "0",
         )
@@ -449,10 +461,12 @@ class NexoViewModel(
                 _scannerState.update { state ->
                   val merged = (state.videos + event.posts).distinctBy { it.externalId }
                   val newSelected =
-                    if (autoApplyChannelRules && savedChannelRules != null) {
-                      state.selectedIds + filteredByRules.map { it.externalId }
-                    } else {
-                      state.selectedIds
+                    when {
+                      autoApplyChannelRules && savedChannelRules != null ->
+                        state.selectedIds + filteredByRules.map { it.externalId }
+                      state.videos.isEmpty() && event.posts.size == 1 && !event.hasMore ->
+                        state.selectedIds + event.posts.first().externalId
+                      else -> state.selectedIds
                     }
                   state.copy(
                     videos = merged,
@@ -477,6 +491,7 @@ class NexoViewModel(
                     posts = filteredByRules,
                     preferHd = savedChannelRules!!.preferHd,
                     audioMode = savedChannelRules!!.audioMode,
+                    qualityPreset = savedChannelRules!!.qualityPreset,
                   )
                   downloadEngine.kickScheduler()
                   liveBus.log(
@@ -529,10 +544,12 @@ class NexoViewModel(
                       _scannerState.update { state ->
                         val merged = (state.videos + extractedPosts).distinctBy { it.externalId }
                         val newSelected =
-                          if (autoApplyChannelRules && savedChannelRules != null) {
-                            state.selectedIds + filteredByRules.map { it.externalId }
-                          } else {
-                            state.selectedIds
+                          when {
+                            autoApplyChannelRules && savedChannelRules != null ->
+                              state.selectedIds + filteredByRules.map { it.externalId }
+                            state.videos.isEmpty() && extractedPosts.size == 1 ->
+                              state.selectedIds + extractedPosts.first().externalId
+                            else -> state.selectedIds
                           }
                         state.copy(
                           isScanning = false,
@@ -552,6 +569,7 @@ class NexoViewModel(
                           posts = filteredByRules,
                           preferHd = savedChannelRules!!.preferHd,
                           audioMode = savedChannelRules!!.audioMode,
+                          qualityPreset = savedChannelRules!!.qualityPreset,
                         )
                         downloadEngine.kickScheduler()
                       }
@@ -672,6 +690,154 @@ class NexoViewModel(
     }
   }
 
+  fun openQualityPicker(post: MediaPost) {
+    _scannerState.update { it.copy(activeQualitySheetPostId = post.externalId) }
+    val alreadyProbing = _scannerState.value.probingQualityPostIds.contains(post.externalId)
+    if (
+      post.mediaType != MediaType.VIDEO ||
+      post.hasDetailedQualityMetadata ||
+      post.sourcePageUrl.isBlank() ||
+      alreadyProbing
+    ) {
+      return
+    }
+
+    val extractor = extractorRegistry.get(post.platform) ?: return
+    viewModelScope.launch {
+      _scannerState.update { it.copy(probingQualityPostIds = it.probingQualityPostIds + post.externalId) }
+      try {
+        val enriched = withContext(Dispatchers.IO) { extractor.fetchPostQualities(post) }
+        if (
+          enriched.qualityOptions.isNotEmpty() &&
+          (enriched.hasDetailedQualityMetadata || enriched.qualityOptions.size > post.qualityOptions.size)
+        ) {
+          _scannerState.update { state ->
+            val updatedVideos =
+              state.videos.map { item ->
+                if (item.externalId == post.externalId) enriched else item
+              }
+            state.copy(videos = updatedVideos)
+          }
+        }
+      } catch (t: Throwable) {
+        if (t is kotlin.coroutines.cancellation.CancellationException) throw t
+        liveBus.log(LogLevel.WARNING, "Quality probe skipped for ${post.externalId}: ${t.message}")
+      } finally {
+        _scannerState.update { it.copy(probingQualityPostIds = it.probingQualityPostIds - post.externalId) }
+      }
+    }
+  }
+
+  fun unlockNativeQualitiesInBrowser(post: MediaPost) {
+    if (post.sourcePageUrl.isBlank()) return
+    val extractor = extractorRegistry.get(post.platform) ?: return
+    _scannerState.update { it.copy(activeQualitySheetPostId = null) }
+    downloadEngine.requestCaptchaPopup(
+      CaptchaPrompt(
+        platform = post.platform,
+        challengeUrl = post.sourcePageUrl,
+        sourceLabel = post.title.take(36).ifBlank { "@${post.channelHandle}" },
+      )
+    ) { extractedJson ->
+      viewModelScope.launch {
+        val parsed = extractor.parseWebViewPayload(extractedJson, post.sourcePageUrl)
+        val matched =
+          parsed?.second?.firstOrNull { it.externalId == post.externalId }
+            ?: parsed?.second?.firstOrNull { it.mediaType == MediaType.VIDEO && it.qualityOptions.isNotEmpty() }
+        if (matched != null && matched.qualityOptions.isNotEmpty()) {
+          val mergedOptions =
+            VideoQualitySelector.sortAndDedupe(matched.qualityOptions + post.qualityOptions)
+          val updatedPost =
+            post.copy(
+              downloadUrlHd = matched.downloadUrlHd.ifBlank { post.downloadUrlHd },
+              downloadUrlSd = matched.downloadUrlSd.ifBlank { post.downloadUrlSd },
+              audioUrl = matched.audioUrl.ifBlank { post.audioUrl },
+              qualityOptions = mergedOptions,
+            )
+          _scannerState.update { state ->
+            state.copy(
+              videos = state.videos.map { if (it.externalId == post.externalId) updatedPost else it },
+              activeQualitySheetPostId = post.externalId,
+            )
+          }
+          liveBus.log(
+            LogLevel.SUCCESS,
+            "Loaded ${mergedOptions.size} native stream(s) for ${post.externalId}",
+          )
+        } else {
+          _scannerState.update { it.copy(activeQualitySheetPostId = post.externalId) }
+        }
+      }
+    }
+  }
+
+  fun dismissQualityPicker() {
+    _scannerState.update { it.copy(activeQualitySheetPostId = null) }
+  }
+
+  fun openBatchQualitySheet() {
+    _scannerState.update { it.copy(showBatchQualitySheet = true) }
+  }
+
+  fun dismissBatchQualitySheet() {
+    _scannerState.update { it.copy(showBatchQualitySheet = false) }
+  }
+
+  fun selectPostQuality(postId: String, option: VideoQualityOption) {
+    _scannerState.update { state ->
+      state.copy(
+        selectedQualityByPostId = state.selectedQualityByPostId + (postId to option),
+        selectedIds = state.selectedIds + postId,
+        activeQualitySheetPostId = null,
+      )
+    }
+  }
+
+  fun downloadSinglePostWithQuality(post: MediaPost, option: VideoQualityOption) {
+    _scannerState.update { state ->
+      state.copy(
+        selectedQualityByPostId = state.selectedQualityByPostId + (post.externalId to option),
+        activeQualitySheetPostId = null,
+      )
+    }
+    viewModelScope.launch {
+      val prefs = prefsRepo.preferences.first()
+      val channelRule = _scannerState.value.profile?.let { repository.getChannelById("${it.platform.id}:${it.handle}") }
+      val audioMode =
+        channelRule?.audioMode
+          ?: if (prefs.saveAudioMp3) AudioMode.VIDEO_PLUS_MP3 else AudioMode.KEEP_ORIGINAL
+      val qualityPreset = channelRule?.qualityPreset ?: prefs.qualityPreset
+      val count =
+        repository.enqueuePosts(
+          posts = listOf(post),
+          preferHd = option.shortSide >= 720 || prefs.preferHd,
+          audioMode = audioMode,
+          qualityPreset = qualityPreset,
+          selectedQualityByPostId = mapOf(post.externalId to option),
+        )
+      downloadEngine.kickScheduler()
+      liveBus.log(LogLevel.INFO, "Queued $count item (${option.shortBadgeText}) for download")
+      _scannerState.update { state ->
+        state.copy(
+          selectedIds = state.selectedIds - post.externalId,
+          selectedQualityByPostId = state.selectedQualityByPostId - post.externalId,
+        )
+      }
+      _activeTab.value = MainTab.DOWNLOADS
+    }
+  }
+
+  fun applyBatchQualityPreset(preset: VideoQualityPreset) {
+    viewModelScope.launch {
+      prefsRepo.setQualityPreset(preset)
+    }
+    _scannerState.update { state ->
+      state.copy(
+        selectedQualityByPostId = state.selectedQualityByPostId - state.selectedIds,
+      )
+    }
+  }
+
   fun enqueueSelectedVideos() {
     val state = _scannerState.value
     val selected = state.videos.filter { state.selectedIds.contains(it.externalId) }
@@ -681,6 +847,7 @@ class NexoViewModel(
       val prefs = prefsRepo.preferences.first()
       val channelRule = state.profile?.let { repository.getChannelById("${it.platform.id}:${it.handle}") }
       val preferHd = channelRule?.preferHd ?: prefs.preferHd
+      val qualityPreset = channelRule?.qualityPreset ?: prefs.qualityPreset
       val audioMode =
         channelRule?.audioMode
           ?: if (prefs.saveAudioMp3) AudioMode.VIDEO_PLUS_MP3 else AudioMode.KEEP_ORIGINAL
@@ -703,13 +870,25 @@ class NexoViewModel(
         return@launch
       }
 
-      val count = repository.enqueuePosts(candidatePosts, preferHd, audioMode)
+      val count =
+        repository.enqueuePosts(
+          posts = candidatePosts,
+          preferHd = preferHd,
+          audioMode = audioMode,
+          qualityPreset = qualityPreset,
+          selectedQualityByPostId = state.selectedQualityByPostId,
+        )
       if (prefs.skipDuplicates && candidatePosts.size < selected.size) {
         liveBus.log(LogLevel.INFO, "Skipped ${selected.size - candidatePosts.size} duplicate/already downloaded video(s)")
       }
       downloadEngine.kickScheduler()
       liveBus.log(LogLevel.INFO, "Queued $count media items for batch download")
-      _scannerState.update { it.copy(selectedIds = emptySet()) }
+      _scannerState.update {
+        it.copy(
+          selectedIds = emptySet(),
+          selectedQualityByPostId = it.selectedQualityByPostId - candidatePosts.map { p -> p.externalId }.toSet(),
+        )
+      }
       _activeTab.value = MainTab.DOWNLOADS
     }
   }
@@ -890,6 +1069,10 @@ class NexoViewModel(
 
   fun setPreferHd(enabled: Boolean) {
     viewModelScope.launch { prefsRepo.setPreferHd(enabled) }
+  }
+
+  fun setQualityPreset(preset: VideoQualityPreset) {
+    viewModelScope.launch { prefsRepo.setQualityPreset(preset) }
   }
 
   fun setSaveAudioMp3(enabled: Boolean) {
