@@ -1,15 +1,15 @@
 package com.example.ui.screens
 
+import android.content.Context
 import android.content.Intent
 import android.content.pm.ActivityInfo
-import android.media.MediaPlayer
-import android.media.PlaybackParams
+import android.media.MediaCodecInfo
+import android.media.MediaExtractor
+import android.media.MediaFormat
 import android.net.Uri
 import android.os.Build
-import android.view.SurfaceHolder
-import android.view.SurfaceView
-import android.view.View
 import androidx.activity.compose.BackHandler
+import androidx.annotation.OptIn
 import androidx.compose.animation.AnimatedVisibility
 import androidx.compose.animation.fadeIn
 import androidx.compose.animation.fadeOut
@@ -62,6 +62,7 @@ import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableFloatStateOf
 import androidx.compose.runtime.mutableIntStateOf
+import androidx.compose.runtime.mutableLongStateOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.rememberCoroutineScope
@@ -82,9 +83,22 @@ import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.viewinterop.AndroidView
+import androidx.media3.common.AudioAttributes
+import androidx.media3.common.C
+import androidx.media3.common.MediaItem
+import androidx.media3.common.PlaybackException
+import androidx.media3.common.Player
+import androidx.media3.common.Tracks
+import androidx.media3.common.util.UnstableApi
+import androidx.media3.exoplayer.DefaultRenderersFactory
+import androidx.media3.exoplayer.ExoPlayer
+import androidx.media3.exoplayer.trackselection.DefaultTrackSelector
+import androidx.media3.ui.AspectRatioFrameLayout
+import androidx.media3.ui.PlayerView
 import coil.compose.AsyncImage
 import com.example.R
 import com.example.data.local.DownloadedMediaEntity
+import com.example.extractor.DeviceCodecSupport
 import com.example.extractor.MediaType
 import com.example.ui.LocaleHelper
 import com.example.ui.components.LocalMediaThumbnail
@@ -93,9 +107,10 @@ import com.example.ui.components.formatFileBytes
 import com.example.ui.components.shareMediaUri
 import com.example.ui.theme.NexoSpacing
 import com.example.ui.theme.NexoTheme
-import kotlin.math.min
+import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.launch
+import kotlinx.coroutines.withContext
 
 internal sealed interface PlayerEntry {
   val key: String
@@ -474,6 +489,7 @@ private fun PhotoCarouselPageContent(
   }
 }
 
+@OptIn(UnstableApi::class)
 @Composable
 private fun PlayerPageContent(
   item: DownloadedMediaEntity,
@@ -502,13 +518,14 @@ private fun PlayerPageContent(
   var isPlaying by remember { mutableStateOf(true) }
   var isVideoRendered by remember(item.id) { mutableStateOf(false) }
   var hasVideoDecodeError by remember(item.id, isActivePage) { mutableStateOf(false) }
-  var durationMs by remember(item.id) { mutableIntStateOf(0) }
-  var positionMs by remember(item.id) { mutableIntStateOf(0) }
-  var videoWidth by remember(item.id) { mutableIntStateOf(0) }
-  var videoHeight by remember(item.id) { mutableIntStateOf(0) }
-  var activeHolder by remember(item.id) { mutableStateOf<SurfaceHolder?>(null) }
-  var isSurfaceReady by remember(item.id) { mutableStateOf(false) }
-  var mediaPlayer by remember { mutableStateOf<MediaPlayer?>(null) }
+  var decodeSpecSummary by remember(item.id, isActivePage) { mutableStateOf<String?>(null) }
+  var isVideoPlayabilityChecked by remember(item.id, isActivePage) {
+    mutableStateOf(item.mediaType != MediaType.VIDEO)
+  }
+  var isVideoTrackSupported by remember(item.id, isActivePage) { mutableStateOf(true) }
+  var durationMs by remember(item.id) { mutableLongStateOf(0L) }
+  var positionMs by remember(item.id) { mutableLongStateOf(0L) }
+  var exoPlayer by remember { mutableStateOf<ExoPlayer?>(null) }
   var isHolding2x by remember(item.id) { mutableStateOf(false) }
   var seekIndicatorText by remember(item.id) { mutableStateOf<String?>(null) }
   var seekIndicatorLeft by remember(item.id) { mutableStateOf(false) }
@@ -517,7 +534,8 @@ private fun PlayerPageContent(
   val effectiveSpeed = if (isHolding2x) 2.0f else playbackSpeed
 
   // Keep screen awake while video is actively playing on the visible page
-  val shouldKeepScreenOn = isActivePage && isPlaying && fileExists && item.mediaType == MediaType.VIDEO
+  val shouldKeepScreenOn =
+    isActivePage && isPlaying && fileExists && !hasVideoDecodeError && item.mediaType == MediaType.VIDEO
   DisposableEffect(view, shouldKeepScreenOn) {
     view.keepScreenOn = shouldKeepScreenOn
     onDispose {
@@ -541,103 +559,162 @@ private fun PlayerPageContent(
     }
   }
 
+  // Pre-flight check: inspect video stream via MediaExtractor before ExoPlayer configures MediaCodec
+  // so streams exceeding device decoder capabilities (e.g. 2160x4680 @ 60fps HEVC Main10 PQ)
+  // show the external-player fallback cleanly without triggering MediaCodec BAD_VALUE errors.
+  LaunchedEffect(item.id, isActivePage, fileExists) {
+    if (!isActivePage || !fileExists || item.mediaType != MediaType.VIDEO) {
+      isVideoPlayabilityChecked = true
+      isVideoTrackSupported = true
+    } else {
+      isVideoPlayabilityChecked = false
+      val check = withContext(Dispatchers.IO) { inspectVideoPlayability(context, Uri.parse(item.localUri)) }
+      isVideoTrackSupported = check.isSupported
+      decodeSpecSummary = check.specSummary
+      if (!check.isSupported) {
+        hasVideoDecodeError = true
+        isPlaying = false
+      }
+      isVideoPlayabilityChecked = true
+    }
+  }
+
   // Detect audio-only / black-frame 4K decode failure if playback starts but zero video frames render
-  LaunchedEffect(item.id, isActivePage, isPlaying, isVideoRendered, fileExists) {
-    if (isActivePage && fileExists && item.mediaType == MediaType.VIDEO && isPlaying && !isVideoRendered) {
+  LaunchedEffect(item.id, isActivePage, isPlaying, isVideoRendered, fileExists, isVideoTrackSupported) {
+    if (
+      isActivePage &&
+        fileExists &&
+        item.mediaType == MediaType.VIDEO &&
+        isVideoTrackSupported &&
+        isPlaying &&
+        !isVideoRendered
+    ) {
       delay(2800L)
-      if (!isVideoRendered && (positionMs >= 1000 || runCatching { mediaPlayer?.isPlaying == true }.getOrDefault(false))) {
+      if (!isVideoRendered && (positionMs >= 1000L || exoPlayer?.isPlaying == true)) {
         hasVideoDecodeError = true
       }
     }
   }
 
-  val holderReady = item.mediaType != MediaType.VIDEO || (isSurfaceReady && activeHolder != null)
-
-  DisposableEffect(item.id, isActivePage, fileExists, holderReady) {
-    if (!isActivePage || !fileExists || item.mediaType == MediaType.PHOTO_SLIDE || !holderReady) {
+  DisposableEffect(item.id, isActivePage, fileExists, isVideoPlayabilityChecked, isVideoTrackSupported) {
+    if (
+      !isActivePage ||
+        !fileExists ||
+        item.mediaType == MediaType.PHOTO_SLIDE ||
+        !isVideoPlayabilityChecked ||
+        !isVideoTrackSupported
+    ) {
       if (!isActivePage) {
         isVideoRendered = false
         hasVideoDecodeError = false
       }
       onDispose {}
     } else {
-      val mp =
-        MediaPlayer().apply {
-          runCatching {
-            setDataSource(context, Uri.parse(item.localUri))
+      val renderersFactory =
+        DefaultRenderersFactory(context)
+          .setExtensionRendererMode(DefaultRenderersFactory.EXTENSION_RENDERER_MODE_ON)
+          .setEnableDecoderFallback(true)
+
+      val trackSelector =
+        DefaultTrackSelector(context).apply {
+          parameters =
+            buildUponParameters()
+              .setExceedVideoConstraintsIfNecessary(false)
+              .setExceedRendererCapabilitiesIfNecessary(false)
+              .build()
+        }
+
+      val player =
+        ExoPlayer.Builder(context, renderersFactory)
+          .setTrackSelector(trackSelector)
+          .build()
+          .apply {
+            setAudioAttributes(
+              AudioAttributes.Builder()
+                .setContentType(
+                  if (item.mediaType == MediaType.AUDIO) C.AUDIO_CONTENT_TYPE_MUSIC
+                  else C.AUDIO_CONTENT_TYPE_MOVIE
+                )
+                .setUsage(C.USAGE_MEDIA)
+                .build(),
+              true,
+            )
+            repeatMode = if (autoAdvance) Player.REPEAT_MODE_OFF else Player.REPEAT_MODE_ONE
+            setPlaybackSpeed(effectiveSpeed)
+            setMediaItem(MediaItem.fromUri(Uri.parse(item.localUri)))
+            playWhenReady = true
+          }
+
+      val listener =
+        object : Player.Listener {
+          override fun onRenderedFirstFrame() {
+            isVideoRendered = true
+            hasVideoDecodeError = false
+          }
+
+          override fun onTracksChanged(tracks: Tracks) {
             if (item.mediaType == MediaType.VIDEO) {
-              activeHolder?.let { setDisplay(it) }
-              setVideoScalingMode(MediaPlayer.VIDEO_SCALING_MODE_SCALE_TO_FIT)
-            }
-            setOnVideoSizeChangedListener { _, w, h ->
-              if (w > 0 && h > 0) {
-                videoWidth = w
-                videoHeight = h
+              val videoGroups = tracks.groups.filter { it.type == C.TRACK_TYPE_VIDEO }
+              if (videoGroups.isNotEmpty() && videoGroups.none { it.isSupported }) {
+                hasVideoDecodeError = true
+                isPlaying = false
+                runCatching { player.pause() }
               }
             }
-            setOnInfoListener { _, what, _ ->
-              if (what == MediaPlayer.MEDIA_INFO_VIDEO_RENDERING_START) {
-                isVideoRendered = true
-                hasVideoDecodeError = false
-              }
-              false
+          }
+
+          override fun onIsPlayingChanged(playing: Boolean) {
+            isPlaying = playing
+          }
+
+          override fun onPlaybackStateChanged(playbackState: Int) {
+            if (playbackState == Player.STATE_READY) {
+              durationMs = player.duration.coerceAtLeast(1L)
+            } else if (playbackState == Player.STATE_ENDED && autoAdvance) {
+              onCompleted()
             }
-            setOnPreparedListener { prepared ->
-              if (item.mediaType == MediaType.VIDEO) {
-                activeHolder?.let { runCatching { prepared.setDisplay(it) } }
-              }
-              durationMs = prepared.duration.coerceAtLeast(1)
-              if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.M) {
-                runCatching {
-                  prepared.playbackParams = PlaybackParams().setSpeed(effectiveSpeed)
-                }
-              }
-              prepared.isLooping = !autoAdvance
-              prepared.start()
-              isPlaying = true
-            }
-            setOnCompletionListener {
-              if (autoAdvance) onCompleted()
-            }
-            setOnErrorListener { _, _, _ ->
-              hasVideoDecodeError = true
-              isPlaying = false
-              true
-            }
-            prepareAsync()
-          }.onFailure {
+          }
+
+          override fun onPlayerError(error: PlaybackException) {
             hasVideoDecodeError = true
+            isPlaying = false
           }
         }
-      mediaPlayer = mp
+      player.addListener(listener)
+      player.prepare()
+      exoPlayer = player
+
       onDispose {
         isHolding2x = false
         isVideoRendered = false
+        player.removeListener(listener)
         runCatching {
-          mp.setDisplay(null)
-          if (mp.isPlaying) mp.stop()
+          player.stop()
+          player.release()
         }
-        runCatching { mp.release() }
-        if (mediaPlayer == mp) mediaPlayer = null
+        if (exoPlayer === player) exoPlayer = null
       }
     }
   }
 
-  LaunchedEffect(effectiveSpeed, mediaPlayer) {
-    val mp = mediaPlayer ?: return@LaunchedEffect
-    if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.M) {
-      runCatching { mp.playbackParams = PlaybackParams().setSpeed(effectiveSpeed) }
-    }
+  LaunchedEffect(effectiveSpeed, exoPlayer) {
+    exoPlayer?.setPlaybackSpeed(effectiveSpeed)
   }
 
-  LaunchedEffect(isActivePage, mediaPlayer, isPlaying) {
-    while (isActivePage && mediaPlayer != null) {
-      runCatching {
-        if (mediaPlayer?.isPlaying == true) {
-          positionMs = mediaPlayer?.currentPosition ?: 0
+  LaunchedEffect(autoAdvance, exoPlayer) {
+    exoPlayer?.repeatMode = if (autoAdvance) Player.REPEAT_MODE_OFF else Player.REPEAT_MODE_ONE
+  }
+
+  LaunchedEffect(isActivePage, exoPlayer, isPlaying) {
+    while (isActivePage && exoPlayer != null) {
+      val player = exoPlayer
+      if (player != null && player.playbackState != Player.STATE_IDLE) {
+        positionMs = player.currentPosition.coerceAtLeast(0L)
+        if (player.duration > 0L) {
+          durationMs = player.duration
         }
       }
-      delay(250L)
+      delay(200L)
     }
   }
 
@@ -645,15 +722,16 @@ private fun PlayerPageContent(
     modifier =
       Modifier
         .fillMaxSize()
-        .pointerInput(mediaPlayer, fileExists, isPlaying) {
+        .pointerInput(exoPlayer, fileExists, isPlaying) {
           detectTapGestures(
             onTap = { onToggleControls() },
             onDoubleTap = { offset ->
-              val mp = mediaPlayer ?: return@detectTapGestures
+              val player = exoPlayer ?: return@detectTapGestures
               val isLeft = offset.x < size.width / 2f
-              val delta = if (isLeft) -10_000 else 10_000
-              val nextPos = (mp.currentPosition + delta).coerceIn(0, durationMs)
-              mp.seekTo(nextPos)
+              val delta = if (isLeft) -10_000L else 10_000L
+              val maxDur = durationMs.coerceAtLeast(player.duration.coerceAtLeast(1L))
+              val nextPos = (player.currentPosition + delta).coerceIn(0L, maxDur)
+              player.seekTo(nextPos)
               positionMs = nextPos
               seekIndicatorLeft = isLeft
               seekIndicatorText = if (isLeft) "-10s" else "+10s"
@@ -701,52 +779,27 @@ private fun PlayerPageContent(
         }
       }
     } else {
-      BoxWithConstraints(
-        modifier = Modifier.fillMaxSize(),
-        contentAlignment = Alignment.Center,
-      ) {
-        val boxModifier =
-          if (videoWidth > 0 && videoHeight > 0 && maxWidth > 0.dp && maxHeight > 0.dp) {
-            val scale = min(maxWidth.value / videoWidth.toFloat(), maxHeight.value / videoHeight.toFloat())
-            Modifier.size((videoWidth * scale).dp, (videoHeight * scale).dp)
-          } else {
-            Modifier.fillMaxSize()
-          }
-
+      Box(modifier = Modifier.fillMaxSize(), contentAlignment = Alignment.Center) {
         if (isActivePage) {
           AndroidView(
             factory = { ctx ->
-              SurfaceView(ctx).apply {
-                setZOrderOnTop(false)
-                setZOrderMediaOverlay(false)
-                holder.addCallback(
-                  object : SurfaceHolder.Callback {
-                    override fun surfaceCreated(h: SurfaceHolder) {
-                      activeHolder = h
-                      isSurfaceReady = true
-                    }
-
-                    override fun surfaceChanged(h: SurfaceHolder, format: Int, width: Int, height: Int) {
-                      activeHolder = h
-                      isSurfaceReady = true
-                    }
-
-                    override fun surfaceDestroyed(h: SurfaceHolder) {
-                      isSurfaceReady = false
-                      activeHolder = null
-                      runCatching { mediaPlayer?.setDisplay(null) }
-                    }
-                  }
-                )
+              PlayerView(ctx).apply {
+                useController = false
+                resizeMode = AspectRatioFrameLayout.RESIZE_MODE_FIT
+                setShowBuffering(PlayerView.SHOW_BUFFERING_NEVER)
+                setKeepContentOnPlayerReset(false)
+                player = exoPlayer
               }
             },
-            onRelease = { sv ->
-              sv.visibility = View.GONE
-              isSurfaceReady = false
-              activeHolder = null
-              runCatching { mediaPlayer?.setDisplay(null) }
+            update = { pv ->
+              if (pv.player !== exoPlayer) {
+                pv.player = exoPlayer
+              }
             },
-            modifier = boxModifier,
+            onRelease = { pv ->
+              pv.player = null
+            },
+            modifier = Modifier.fillMaxSize(),
           )
         }
 
@@ -755,7 +808,7 @@ private fun PlayerPageContent(
             localUri = item.localUri,
             mediaType = item.mediaType,
             contentDescription = item.title,
-            modifier = boxModifier,
+            modifier = Modifier.fillMaxSize(),
           )
         }
 
@@ -785,6 +838,13 @@ private fun PlayerPageContent(
                 color = Color.White,
                 style = MaterialTheme.typography.bodyMedium,
               )
+              if (!decodeSpecSummary.isNullOrBlank()) {
+                Text(
+                  text = decodeSpecSummary.orEmpty(),
+                  color = Color.White.copy(alpha = 0.72f),
+                  style = MaterialTheme.typography.labelSmall,
+                )
+              }
               Button(
                 onClick = {
                   runCatching {
@@ -883,13 +943,14 @@ private fun PlayerPageContent(
           Surface(
             onClick = {
               onControlsInteracted()
-              val mp = mediaPlayer ?: return@Surface
-              if (mp.isPlaying) {
-                mp.pause()
-                isPlaying = false
+              val player = exoPlayer ?: return@Surface
+              if (player.isPlaying) {
+                player.pause()
               } else {
-                mp.start()
-                isPlaying = true
+                if (player.playbackState == Player.STATE_ENDED) {
+                  player.seekTo(0L)
+                }
+                player.play()
               }
             },
             shape = RoundedCornerShape(999.dp),
@@ -924,12 +985,12 @@ private fun PlayerPageContent(
           if (fileExists && item.mediaType != MediaType.PHOTO_SLIDE) {
             Spacer(Modifier.height(6.dp))
             Slider(
-              value = if (durationMs > 0) positionMs.toFloat() / durationMs.toFloat() else 0f,
+              value = if (durationMs > 0L) (positionMs.toFloat() / durationMs.toFloat()).coerceIn(0f, 1f) else 0f,
               onValueChange = { frac ->
                 onControlsInteracted()
-                val target = (frac * durationMs).toInt()
+                val target = (frac * durationMs.coerceAtLeast(1L)).toLong()
                 positionMs = target
-                mediaPlayer?.seekTo(target)
+                exoPlayer?.seekTo(target)
               },
               colors = SliderDefaults.colors(thumbColor = colors.primary, activeTrackColor = colors.primary),
             )
@@ -939,7 +1000,7 @@ private fun PlayerPageContent(
               verticalAlignment = Alignment.CenterVertically,
             ) {
               Text(
-                text = "${formatDurationSec(positionMs / 1000)} / ${formatDurationSec(durationMs / 1000)}",
+                text = "${formatDurationSec((positionMs / 1000L).toInt())} / ${formatDurationSec((durationMs / 1000L).toInt())}",
                 style = MaterialTheme.typography.labelSmall,
                 color = Color.White,
               )
@@ -1018,4 +1079,96 @@ private fun PlayerTopBar(
       }
     }
   }
+}
+
+private data class VideoPlayabilityResult(
+  val isSupported: Boolean,
+  val specSummary: String? = null,
+)
+
+private fun inspectVideoPlayability(context: Context, uri: Uri): VideoPlayabilityResult {
+  val extractor = MediaExtractor()
+  return try {
+    if (uri.scheme == "file") {
+      extractor.setDataSource(uri.path.orEmpty())
+    } else {
+      extractor.setDataSource(context, uri, null)
+    }
+    for (i in 0 until extractor.trackCount) {
+      val format = extractor.getTrackFormat(i)
+      val mime = format.getString(MediaFormat.KEY_MIME).orEmpty()
+      if (!mime.startsWith("video/", ignoreCase = true)) continue
+      val width = if (format.containsKey(MediaFormat.KEY_WIDTH)) format.getInteger(MediaFormat.KEY_WIDTH) else 0
+      val height = if (format.containsKey(MediaFormat.KEY_HEIGHT)) format.getInteger(MediaFormat.KEY_HEIGHT) else 0
+      val fps =
+        if (format.containsKey(MediaFormat.KEY_FRAME_RATE)) {
+          runCatching { format.getFloat(MediaFormat.KEY_FRAME_RATE) }.getOrNull()
+            ?: runCatching { format.getInteger(MediaFormat.KEY_FRAME_RATE).toFloat() }.getOrDefault(0f)
+        } else {
+          0f
+        }
+      val isHdr = isHdrVideoFormat(mime, format)
+      val supported =
+        DeviceCodecSupport.canDecodeVideoFormat(
+          mime = mime,
+          width = width,
+          height = height,
+          fps = fps,
+          isTenBitHdr = isHdr,
+          mediaFormat = format,
+        )
+      val codecLabel =
+        when (mime.lowercase()) {
+          "video/hevc" -> if (isHdr) "HEVC 10-bit HDR" else "HEVC"
+          "video/av01" -> if (isHdr) "AV1 10-bit HDR" else "AV1"
+          "video/avc" -> "H.264"
+          else -> mime.substringAfter('/')
+        }
+      val spec =
+        buildList {
+          if (width > 0 && height > 0) add("${width}×${height}")
+          if (codecLabel.isNotBlank()) add(codecLabel)
+          if (fps > 1f) add("${kotlin.math.round(fps).toInt()}fps")
+        }.joinToString(" • ").ifBlank { null }
+      return VideoPlayabilityResult(isSupported = supported, specSummary = spec)
+    }
+    VideoPlayabilityResult(isSupported = false)
+  } catch (_: Throwable) {
+    VideoPlayabilityResult(isSupported = true)
+  } finally {
+    runCatching { extractor.release() }
+  }
+}
+
+private fun isHdrVideoFormat(mime: String, format: MediaFormat): Boolean {
+  if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.N && format.containsKey(MediaFormat.KEY_COLOR_TRANSFER)) {
+    val transfer = format.getInteger(MediaFormat.KEY_COLOR_TRANSFER)
+    if (transfer == MediaFormat.COLOR_TRANSFER_ST2084 || transfer == MediaFormat.COLOR_TRANSFER_HLG) {
+      return true
+    }
+  }
+  if (format.containsKey(MediaFormat.KEY_PROFILE)) {
+    val profile = format.getInteger(MediaFormat.KEY_PROFILE)
+    val lowerMime = mime.lowercase()
+    if (
+      lowerMime == "video/hevc" &&
+        (profile == MediaCodecInfo.CodecProfileLevel.HEVCProfileMain10 ||
+          (Build.VERSION.SDK_INT >= Build.VERSION_CODES.N &&
+            (profile == MediaCodecInfo.CodecProfileLevel.HEVCProfileMain10HDR10 ||
+              (Build.VERSION.SDK_INT >= Build.VERSION_CODES.Q &&
+                profile == MediaCodecInfo.CodecProfileLevel.HEVCProfileMain10HDR10Plus))))
+    ) {
+      return true
+    }
+    if (
+      lowerMime == "video/av01" &&
+        Build.VERSION.SDK_INT >= Build.VERSION_CODES.Q &&
+        (profile == MediaCodecInfo.CodecProfileLevel.AV1ProfileMain10 ||
+          profile == MediaCodecInfo.CodecProfileLevel.AV1ProfileMain10HDR10 ||
+          profile == MediaCodecInfo.CodecProfileLevel.AV1ProfileMain10HDR10Plus)
+    ) {
+      return true
+    }
+  }
+  return false
 }

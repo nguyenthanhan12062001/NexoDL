@@ -378,6 +378,17 @@ private fun NexoRootContent(viewModel: NexoViewModel) {
               onDeleteTask = viewModel::deleteTask,
               onMoveToTop = viewModel::moveTaskToTop,
               onReorderQueued = viewModel::reorderQueuedTasks,
+              onOpenCompleted = { task ->
+                val matchIdx =
+                  downloadedMedia.indexOfFirst {
+                    it.platformId == task.platformId && it.externalId == task.externalId
+                  }
+                if (matchIdx >= 0) {
+                  playerPlaylist = downloadedMedia to matchIdx
+                } else {
+                  viewModel.showToast(context.getString(R.string.dl_media_not_found))
+                }
+              },
             )
           }
 

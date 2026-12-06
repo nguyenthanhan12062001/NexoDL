@@ -5,12 +5,12 @@
   "activeChannel": "stable",
   "minimumSupportedVersionCode": 1,
   "stable": {
-    "versionName": "1.0.12",
-    "versionCode": 14,
-    "tag": "v1.0.12",
+    "versionName": "1.0.13",
+    "versionCode": 15,
+    "tag": "v1.0.13",
     "releaseDate": "2026-12-06",
     "status": "draft",
-    "releaseNotes": "Optimized video quality classification and picker UX, fixed 4K black-screen playback/download issues via hardware codec filtering and SurfaceView rendering, and eliminated thumbnail MediaMetadataRetriever errors."
+    "releaseNotes": "Upgraded in-app player to Jetpack Media3 ExoPlayer with decoder fallback and pre-flight 4K HDR/60fps capability checks, added direct playback from Downloads, Library sorting, and WebView renderer priority optimization."
   },
   "beta": {
     "versionName": "1.1.0-beta.1",
@@ -21,6 +21,20 @@
     "releaseNotes": "Beta channel baseline prepared for upcoming multi-platform extractor previews."
   },
   "versionHistory": [
+    {
+      "versionName": "1.0.13",
+      "versionCode": 15,
+      "channel": "stable",
+      "tag": "v1.0.13",
+      "releaseDate": "2026-12-06",
+      "status": "draft",
+      "releaseNotes": [
+        "Upgraded in-app video player to Jetpack Media3 ExoPlayer with automatic decoder fallback and unsupported capability detection for high-profile 4K 60fps HDR streams",
+        "Added pre-flight MediaExtractor and orientation-safe MediaCodec profile/level/frame-rate checks displaying stream specs and one-tap external player fallback",
+        "Added direct video playback from completed tasks on the Downloads tab and sorting options (Newest, Largest, Longest) on the Library tab",
+        "Optimized background Captcha WebView renderer priority to prevent background renderer crashes"
+      ]
+    },
     {
       "versionName": "1.0.12",
       "versionCode": 14,

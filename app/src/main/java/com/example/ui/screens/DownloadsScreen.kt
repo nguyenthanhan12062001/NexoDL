@@ -101,6 +101,7 @@ fun DownloadsScreen(
   onDeleteTask: (String) -> Unit = {},
   onMoveToTop: (String) -> Unit,
   onReorderQueued: (List<String>) -> Unit,
+  onOpenCompleted: (DownloadTaskEntity) -> Unit = {},
   modifier: Modifier = Modifier,
 ) {
   val colors = NexoTheme.colors
@@ -358,6 +359,7 @@ fun DownloadsScreen(
             onResumeOrRetry = { onResumeOrRetryTask(task.id) },
             onDelete = { onDeleteTask(task.id) },
             onMoveToTop = { onMoveToTop(task.id) },
+            onOpen = { onOpenCompleted(task) },
             dragHandleModifier =
               if (canReorder) {
                 Modifier.pointerInput(task.id, localOrdered.size, dragThresholdPx) {
@@ -476,6 +478,7 @@ private fun DownloadTaskCard(
   onResumeOrRetry: () -> Unit,
   onDelete: () -> Unit,
   onMoveToTop: () -> Unit,
+  onOpen: () -> Unit,
   dragHandleModifier: Modifier,
 ) {
   val colors = NexoTheme.colors
@@ -493,6 +496,14 @@ private fun DownloadTaskCard(
           scaleX = if (isDragging) 1.02f else 1f
           scaleY = if (isDragging) 1.02f else 1f
         }
+        .clip(RoundedCornerShape(16.dp))
+        .then(
+          if (task.status == DownloadStatus.COMPLETED) {
+            Modifier.clickable(onClick = onOpen)
+          } else {
+            Modifier
+          }
+        )
         .testTag("dl_task_${task.externalId}"),
     shape = RoundedCornerShape(16.dp),
     color = if (isDragging) colors.surfaceElevated else colors.surface,
@@ -683,7 +694,20 @@ private fun DownloadTaskCard(
           }
         }
         DownloadStatus.COMPLETED -> {
-          Icon(Icons.Rounded.CheckCircle, contentDescription = null, tint = colors.successEmerald, modifier = Modifier.size(26.dp))
+          Surface(
+            onClick = onOpen,
+            shape = CircleShape,
+            color = colors.successEmerald.copy(alpha = 0.16f),
+            border = BorderStroke(1.dp, colors.successEmerald),
+            modifier = Modifier.minimumInteractiveComponentSize().size(40.dp).testTag("dl_open_${task.externalId}"),
+          ) {
+            Icon(
+              imageVector = Icons.Rounded.PlayArrow,
+              contentDescription = stringResource(R.string.dl_open_media),
+              tint = colors.successEmerald,
+              modifier = Modifier.padding(8.dp),
+            )
+          }
         }
       }
     }

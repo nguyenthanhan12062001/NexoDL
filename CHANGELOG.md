@@ -2,6 +2,13 @@
 
 Official production releases. Beta releases are tracked separately in `CHANGELOG-BETA.md`.
 
+## [1.0.13] (versionCode 15) - 2026-12-06
+- **Channel:** `stable` | **Tag:** `v1.0.13` | **Status:** `draft`
+- Upgraded in-app video player to Jetpack Media3 ExoPlayer with automatic decoder fallback and unsupported capability detection for high-profile 4K 60fps HDR streams
+- Added pre-flight MediaExtractor and orientation-safe MediaCodec profile/level/frame-rate checks displaying stream specs and one-tap external player fallback
+- Added direct video playback from completed tasks on the Downloads tab and sorting options (Newest, Largest, Longest) on the Library tab
+- Optimized background Captcha WebView renderer priority to prevent background renderer crashes
+
 ## [1.0.12] (versionCode 14) - 2026-12-06
 - **Channel:** `stable` | **Tag:** `v1.0.12` | **Status:** `draft`
 - Optimized video quality classification, preset selection, and download quality picker UX

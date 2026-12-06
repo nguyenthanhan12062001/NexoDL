@@ -270,7 +270,7 @@ fun CaptchaVerificationDialog(
                   WebView(ctx).apply {
                     webViewRef = this
                     if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.O) {
-                      setRendererPriorityPolicy(WebView.RENDERER_PRIORITY_IMPORTANT, false)
+                      setRendererPriorityPolicy(WebView.RENDERER_PRIORITY_IMPORTANT, true)
                     }
                     CookieManager.getInstance().setAcceptCookie(true)
                     CookieManager.getInstance().setAcceptThirdPartyCookies(this, true)

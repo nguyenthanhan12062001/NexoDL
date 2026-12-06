@@ -103,6 +103,11 @@
     <string name="lib_selected_count">Đã chọn %1$d / %2$d</string>
     <string name="lib_empty_title">Chưa có media nào</string>
     <string name="lib_empty_desc">Video, ảnh slide và nhạc MP3 đã tải sẽ xuất hiện tại đây để xem offline và phân loại album.</string>
+    <string name="lib_sort_newest">Mới nhất</string>
+    <string name="lib_sort_largest">Dung lượng lớn</string>
+    <string name="lib_sort_longest">Thời lượng dài</string>
+    <string name="dl_open_media">Mở xem</string>
+    <string name="dl_media_not_found">Không tìm thấy file trong thư viện</string>
     <string name="player_speed">Tốc độ</string>
     <string name="player_rotate">Xoay</string>
     <string name="player_autoplay_on">Tự chuyển: BẬT</string>

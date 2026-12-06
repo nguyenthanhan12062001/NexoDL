@@ -17,6 +17,7 @@ object DeviceCodecSupport {
     val maxHeight: Int,
     val supportsTenBitProfile: Boolean,
     val videoCaps: MediaCodecInfo.VideoCapabilities?,
+    val codecCaps: MediaCodecInfo.CodecCapabilities?,
   )
 
   private val decodersByMime: Map<String, List<DecoderEntry>> by lazy { loadDecoders() }
@@ -72,6 +73,10 @@ object DeviceCodecSupport {
         val maxSide = maxOf(entry.maxWidth, entry.maxHeight)
         val minSide = minOf(entry.maxWidth, entry.maxHeight)
         maxSide >= maxOf(targetW, targetH) && minSide >= minOf(targetW, targetH)
+      } else if (option.fps > 0) {
+        val rate = option.fps.toDouble()
+        caps.areSizeAndRateSupported(targetW, targetH, rate) ||
+          caps.areSizeAndRateSupported(targetH, targetW, rate)
       } else {
         caps.isSizeSupported(targetW, targetH) || caps.isSizeSupported(targetH, targetW)
       }
@@ -80,14 +85,16 @@ object DeviceCodecSupport {
 
   /**
    * Checks whether any available platform decoder can decode a frame of [mime] at [width]x[height]
-   * before invoking MediaMetadataRetriever.getFrameAtTime, avoiding native NULL videoFrame errors
-   * on unsupported 4K/AV1/10-bit streams.
+   * (and optional [fps] / [mediaFormat]) before invoking MediaMetadataRetriever or ExoPlayer,
+   * avoiding native BAD_VALUE / NO_EXCEEDS_CAPABILITIES / NULL videoFrame errors on unsupported streams.
    */
   fun canDecodeVideoFormat(
     mime: String,
     width: Int,
     height: Int,
+    fps: Float = 0f,
     isTenBitHdr: Boolean = false,
+    mediaFormat: android.media.MediaFormat? = null,
   ): Boolean {
     val lowerMime = mime.lowercase()
     if (!lowerMime.startsWith("video/") || width <= 0 || height <= 0) {
@@ -105,13 +112,33 @@ object DeviceCodecSupport {
         return@any false
       }
       val caps = entry.videoCaps
-      if (caps == null) {
-        val maxSide = maxOf(entry.maxWidth, entry.maxHeight)
-        val minSide = minOf(entry.maxWidth, entry.maxHeight)
-        maxSide >= maxOf(width, height) && minSide >= minOf(width, height)
-      } else {
-        caps.isSizeSupported(width, height) || caps.isSizeSupported(height, width)
+      val sizeAndRateOk =
+        if (caps == null) {
+          val maxSide = maxOf(entry.maxWidth, entry.maxHeight)
+          val minSide = minOf(entry.maxWidth, entry.maxHeight)
+          maxSide >= maxOf(width, height) && minSide >= minOf(width, height)
+        } else if (fps > 1f) {
+          val rate = fps.toDouble()
+          caps.areSizeAndRateSupported(width, height, rate) ||
+            caps.areSizeAndRateSupported(height, width, rate)
+        } else {
+          caps.isSizeSupported(width, height) || caps.isSizeSupported(height, width)
+        }
+      if (!sizeAndRateOk) {
+        return@any false
       }
+      if (
+        mediaFormat != null &&
+          entry.codecCaps != null &&
+          mediaFormat.containsKey(android.media.MediaFormat.KEY_LEVEL)
+      ) {
+        val reqLevel = mediaFormat.getInteger(android.media.MediaFormat.KEY_LEVEL)
+        val maxLevel = entry.codecCaps.profileLevels?.maxOfOrNull { it.level } ?: Int.MAX_VALUE
+        if (reqLevel > maxLevel) {
+          return@any false
+        }
+      }
+      true
     }
   }
 
@@ -166,6 +193,7 @@ object DeviceCodecSupport {
               maxHeight = maxH,
               supportsTenBitProfile = tenBit,
               videoCaps = videoCaps,
+              codecCaps = caps,
             )
           )
         }

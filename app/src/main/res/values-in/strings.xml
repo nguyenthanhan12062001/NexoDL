@@ -103,6 +103,11 @@
     <string name="lib_selected_count">Dipilih %1$d / %2$d</string>
     <string name="lib_empty_title">Belum Ada Media Tersimpan</string>
     <string name="lib_empty_desc">Video, slide foto, dan audio MP3 yang diunduh tampil di sini dengan pemutaran offline &amp; manajemen album.</string>
+    <string name="lib_sort_newest">Terbaru</string>
+    <string name="lib_sort_largest">Terbesar</string>
+    <string name="lib_sort_longest">Terpanjang</string>
+    <string name="dl_open_media">Putar</string>
+    <string name="dl_media_not_found">File media tidak ditemukan di pustaka</string>
     <string name="player_speed">Kecepatan</string>
     <string name="player_rotate">Putar</string>
     <string name="player_autoplay_on">Putar Lanjut AKTIF</string>

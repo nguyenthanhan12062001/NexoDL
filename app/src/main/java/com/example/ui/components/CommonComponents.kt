@@ -231,8 +231,22 @@ private fun canExtractDecodableVideoFrame(context: Context, uri: Uri): Boolean {
         if (format.containsKey(MediaFormat.KEY_HEIGHT)) format.getInteger(MediaFormat.KEY_HEIGHT)
         else 0
       if (width <= 0 || height <= 0) return false
+      val fps =
+        if (format.containsKey(MediaFormat.KEY_FRAME_RATE)) {
+          runCatching { format.getFloat(MediaFormat.KEY_FRAME_RATE) }.getOrNull()
+            ?: runCatching { format.getInteger(MediaFormat.KEY_FRAME_RATE).toFloat() }.getOrDefault(0f)
+        } else {
+          0f
+        }
       val isTenBitHdr = isTenBitHdrFormat(mime, format)
-      return DeviceCodecSupport.canDecodeVideoFormat(mime, width, height, isTenBitHdr)
+      return DeviceCodecSupport.canDecodeVideoFormat(
+        mime = mime,
+        width = width,
+        height = height,
+        fps = fps,
+        isTenBitHdr = isTenBitHdr,
+        mediaFormat = format,
+      )
     }
     false
   } catch (_: Throwable) {

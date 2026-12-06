@@ -103,6 +103,11 @@
     <string name="lib_selected_count">%1$d / %2$d selected</string>
     <string name="lib_empty_title">No Saved Media Yet</string>
     <string name="lib_empty_desc">Downloaded videos, photo slides, and MP3 tracks appear here with offline playback &amp; album organization.</string>
+    <string name="lib_sort_newest">Newest</string>
+    <string name="lib_sort_largest">Largest</string>
+    <string name="lib_sort_longest">Longest</string>
+    <string name="dl_open_media">Play</string>
+    <string name="dl_media_not_found">Media file not found in library</string>
     <string name="player_speed">Speed</string>
     <string name="player_rotate">Rotate</string>
     <string name="player_autoplay_on">Auto-Next ON</string>

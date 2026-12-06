@@ -91,6 +91,12 @@ private enum class LibraryGroupMode {
   ALBUM,
 }
 
+private enum class LibrarySortOrder {
+  NEWEST,
+  LARGEST,
+  LONGEST,
+}
+
 @OptIn(ExperimentalFoundationApi::class)
 @Composable
 fun LibraryScreen(
@@ -107,6 +113,7 @@ fun LibraryScreen(
   var searchQuery by remember { mutableStateOf("") }
   var typeFilter by remember { mutableStateOf<MediaType?>(null) }
   var groupMode by remember { mutableStateOf(LibraryGroupMode.ALL) }
+  var sortOrder by remember { mutableStateOf(LibrarySortOrder.NEWEST) }
   var selectedGroupBucket by remember { mutableStateOf<String?>(null) }
   var selectedIds by remember { mutableStateOf<Set<String>>(emptySet()) }
   var showAlbumDialog by remember { mutableStateOf(false) }
@@ -122,23 +129,29 @@ fun LibraryScreen(
   }
 
   val filteredItems =
-    remember(mediaItems, searchQuery, typeFilter, groupMode, selectedGroupBucket) {
-      mediaItems.filter { item ->
-        val matchesType = typeFilter == null || item.mediaType == typeFilter
-        val matchesQuery =
-          searchQuery.isBlank() ||
-            item.title.contains(searchQuery, ignoreCase = true) ||
-            item.channelHandle.contains(searchQuery, ignoreCase = true) ||
-            item.albumName.contains(searchQuery, ignoreCase = true)
-        val matchesBucket =
-          selectedGroupBucket == null ||
-            when (groupMode) {
-              LibraryGroupMode.CHANNEL -> "@${item.channelHandle}" == selectedGroupBucket
-              LibraryGroupMode.MONTH -> item.yearMonth == selectedGroupBucket
-              LibraryGroupMode.ALBUM -> item.albumName == selectedGroupBucket
-              LibraryGroupMode.ALL -> true
-            }
-        matchesType && matchesQuery && matchesBucket
+    remember(mediaItems, searchQuery, typeFilter, groupMode, selectedGroupBucket, sortOrder) {
+      val filtered =
+        mediaItems.filter { item ->
+          val matchesType = typeFilter == null || item.mediaType == typeFilter
+          val matchesQuery =
+            searchQuery.isBlank() ||
+              item.title.contains(searchQuery, ignoreCase = true) ||
+              item.channelHandle.contains(searchQuery, ignoreCase = true) ||
+              item.albumName.contains(searchQuery, ignoreCase = true)
+          val matchesBucket =
+            selectedGroupBucket == null ||
+              when (groupMode) {
+                LibraryGroupMode.CHANNEL -> "@${item.channelHandle}" == selectedGroupBucket
+                LibraryGroupMode.MONTH -> item.yearMonth == selectedGroupBucket
+                LibraryGroupMode.ALBUM -> item.albumName == selectedGroupBucket
+                LibraryGroupMode.ALL -> true
+              }
+          matchesType && matchesQuery && matchesBucket
+        }
+      when (sortOrder) {
+        LibrarySortOrder.NEWEST -> filtered.sortedByDescending { it.downloadedAt }
+        LibrarySortOrder.LARGEST -> filtered.sortedByDescending { it.fileSizeBytes }
+        LibrarySortOrder.LONGEST -> filtered.sortedByDescending { it.durationSec }
       }
     }
 
@@ -260,6 +273,38 @@ fun LibraryScreen(
             },
             label = { Text(stringResource(labelRes), style = MaterialTheme.typography.labelSmall) },
             colors = FilterChipDefaults.filterChipColors(selectedContainerColor = colors.surfaceElevated),
+          )
+        }
+      }
+
+      // Sort order chips
+      Row(
+        modifier = Modifier.fillMaxWidth().horizontalScroll(rememberScrollState()),
+        horizontalArrangement = Arrangement.spacedBy(6.dp),
+        verticalAlignment = Alignment.CenterVertically,
+      ) {
+        Text(
+          text = stringResource(R.string.dl_sort_label) + ":",
+          style = MaterialTheme.typography.labelSmall,
+          color = colors.textSecondary,
+        )
+        listOf(
+          LibrarySortOrder.NEWEST to R.string.lib_sort_newest,
+          LibrarySortOrder.LARGEST to R.string.lib_sort_largest,
+          LibrarySortOrder.LONGEST to R.string.lib_sort_longest,
+        ).forEach { (order, labelRes) ->
+          FilterChip(
+            selected = sortOrder == order,
+            onClick = { sortOrder = order },
+            label = { Text(stringResource(labelRes), style = MaterialTheme.typography.labelSmall) },
+            colors =
+              FilterChipDefaults.filterChipColors(
+                selectedContainerColor = colors.surfaceElevated,
+                selectedLabelColor = colors.primaryGlow,
+                containerColor = colors.surface,
+                labelColor = colors.textSecondary,
+              ),
+            modifier = Modifier.testTag("lib_sort_${order.name.lowercase()}"),
           )
         }
       }
