@@ -7,6 +7,7 @@
     <string name="nav_downloads">Downloads</string>
     <string name="nav_library">Library</string>
     <string name="nav_channels">Channels</string>
+    <string name="nav_settings">Settings</string>
 
     <!-- Common -->
     <string name="action_cancel">Cancel</string>
@@ -34,6 +35,9 @@
     <string name="scan_start">Scan</string>
     <string name="scan_mode_latest_30">Latest 30</string>
     <string name="scan_mode_all">Full Profile</string>
+    <string name="scan_mode_short_30">30</string>
+    <string name="scan_mode_short_all">ALL</string>
+    <string name="scan_open_downloads">Download queue</string>
     <string name="scan_save_channel">Save Channel</string>
     <string name="scan_channel_saved">Saved</string>
     <string name="scan_channel_rules">Rules</string>
@@ -154,6 +158,8 @@
 
     <string name="settings_title">Advanced Settings</string>
     <string name="settings_subtitle">Concurrency, storage layout &amp; language</string>
+    <string name="settings_saved_channels_title">Saved Channels</string>
+    <string name="settings_saved_channels_desc">%1$d auto-sync active • Manage &amp; scan</string>
     <string name="settings_concurrent">Concurrent Downloads</string>
     <string name="settings_delay">Page Scan Delay</string>
     <string name="settings_folder_org">Folder Organization</string>
@@ -208,12 +214,12 @@
     <string name="onb_start_tour">Start Interactive Tour</string>
     <string name="disc_step_1_title">1. Paste Link &amp; Choose Scan Mode</string>
     <string name="disc_step_1_desc">Paste \@username or link here, switch between Latest 30 or Full Profile, and watch results stream live.</string>
-    <string name="disc_step_2_title">2. 4-Tab Modular Workspace</string>
-    <string name="disc_step_2_desc">Switch seamlessly between Scan, Download Center (drag to prioritize), Media Library, and Saved Channels.</string>
+    <string name="disc_step_2_title">2. 3-Tab Capsule &amp; Queue Trigger</string>
+    <string name="disc_step_2_desc">Switch between Scan, Library, and Settings from the bottom capsule dock—tap the top-right download button on Scan to manage your active queue.</string>
     <string name="disc_step_3_title">3. Live Activity Dock &amp; Console</string>
     <string name="disc_step_3_desc">Whenever NexoDL scans or downloads, live progress docks at the bottom—tap it anytime to inspect full logs.</string>
-    <string name="disc_step_4_title">4. Rules, Storage &amp; Multilingual About</string>
-    <string name="disc_step_4_desc">Configure per-channel download rules, switch English, Vietnamese or Indonesian, and inspect storage stats.</string>
+    <string name="disc_step_4_title">4. Saved Channels, Rules &amp; Preferences</string>
+    <string name="disc_step_4_desc">Open Saved Channels inside Settings to configure per-creator rules, change language, choose save folders, and check updates.</string>
     <string name="disc_finish">Start Using NexoDL</string>
 
     <!-- GitHub Auto-Update & Notifications -->

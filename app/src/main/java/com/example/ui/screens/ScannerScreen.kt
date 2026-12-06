@@ -43,40 +43,32 @@ import androidx.compose.material.icons.rounded.Close
 import androidx.compose.material.icons.rounded.ContentPaste
 import androidx.compose.material.icons.rounded.Deselect
 import androidx.compose.material.icons.rounded.Download
-import androidx.compose.material.icons.rounded.ExpandMore
 import androidx.compose.material.icons.rounded.FilterAltOff
 import androidx.compose.material.icons.rounded.GridView
 import androidx.compose.material.icons.rounded.HighQuality
-import androidx.compose.material.icons.rounded.Link
 import androidx.compose.material.icons.rounded.Search
-import androidx.compose.material.icons.rounded.Settings
 import androidx.compose.material.icons.rounded.Star
 import androidx.compose.material.icons.rounded.Tune
 import androidx.compose.material.icons.rounded.Verified
 import androidx.compose.material.icons.rounded.ViewAgenda
 import androidx.compose.material.icons.rounded.ViewComfy
 import androidx.compose.material.icons.rounded.Visibility
+import androidx.compose.material3.Badge
+import androidx.compose.material3.BadgedBox
 import androidx.compose.material3.Button
 import androidx.compose.material3.ButtonDefaults
 import androidx.compose.material3.CircularProgressIndicator
-import androidx.compose.material3.DropdownMenu
-import androidx.compose.material3.DropdownMenuItem
-import androidx.compose.material3.FilterChip
-import androidx.compose.material3.FilterChipDefaults
+import androidx.compose.material3.HorizontalDivider
 import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
 import androidx.compose.material3.MaterialTheme
-import androidx.compose.material3.OutlinedButton
 import androidx.compose.material3.OutlinedTextField
 import androidx.compose.material3.OutlinedTextFieldDefaults
 import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
 import androidx.compose.material3.minimumInteractiveComponentSize
 import androidx.compose.runtime.Composable
-import androidx.compose.runtime.getValue
-import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
-import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
@@ -127,6 +119,7 @@ fun ScannerScreen(
   viewMode: ViewLayoutMode,
   downloadedIds: Set<String>,
   isChannelSaved: Boolean,
+  activeQueueCount: Int = 0,
   defaultQualityPreset: VideoQualityPreset = VideoQualityPreset.BEST_AVAILABLE,
   clipboardSuggestion: String? = null,
   onAcceptClipboard: () -> Unit = {},
@@ -146,7 +139,7 @@ fun ScannerScreen(
   onOpenQualityPicker: (MediaPost) -> Unit = {},
   onOpenBatchQualitySheet: () -> Unit = {},
   onDownloadSelected: () -> Unit,
-  onOpenSettings: () -> Unit,
+  onOpenDownloads: () -> Unit = {},
   onReportSearchBounds: (Rect) -> Unit,
   modifier: Modifier = Modifier,
 ) {
@@ -157,30 +150,41 @@ fun ScannerScreen(
 
   Box(modifier = modifier.fillMaxSize()) {
     Column(modifier = Modifier.fillMaxSize().padding(horizontal = NexoSpacing.md)) {
-      // Top Header
+      // Swiss Index Header + Top-right Download Queue Trigger
       Row(
-        modifier = Modifier.fillMaxWidth().padding(top = NexoSpacing.md, bottom = NexoSpacing.sm),
+        modifier = Modifier.fillMaxWidth().padding(top = NexoSpacing.sm, bottom = NexoSpacing.xs),
         verticalAlignment = Alignment.CenterVertically,
         horizontalArrangement = Arrangement.SpaceBetween,
       ) {
         Row(
           modifier = Modifier.weight(1f),
           verticalAlignment = Alignment.CenterVertically,
-          horizontalArrangement = Arrangement.spacedBy(12.dp),
+          horizontalArrangement = Arrangement.spacedBy(10.dp),
         ) {
           Surface(
-            shape = RoundedCornerShape(14.dp),
+            shape = RoundedCornerShape(8.dp),
             color = colors.surface,
-            border = BorderStroke(1.dp, colors.primary.copy(alpha = 0.4f)),
-            modifier = Modifier.size(46.dp),
+            border = BorderStroke(1.dp, colors.borderSubtle),
+            modifier = Modifier.size(38.dp),
           ) {
             Image(
               painter = painterResource(id = R.drawable.nexodl_icon_fg_1796484057980),
               contentDescription = stringResource(R.string.app_name),
-              modifier = Modifier.fillMaxSize().clip(RoundedCornerShape(14.dp)),
+              modifier = Modifier.fillMaxSize().clip(RoundedCornerShape(8.dp)),
             )
           }
-          Column(verticalArrangement = Arrangement.spacedBy(2.dp)) {
+          Column(verticalArrangement = Arrangement.spacedBy(1.dp)) {
+            Row(
+              verticalAlignment = Alignment.CenterVertically,
+              horizontalArrangement = Arrangement.spacedBy(5.dp),
+            ) {
+              Box(modifier = Modifier.size(6.dp).background(colors.primary, RoundedCornerShape(1.dp)))
+              Text(
+                text = "01 / ${stringResource(R.string.nav_scan).uppercase()}",
+                style = MaterialTheme.typography.labelSmall,
+                color = colors.textMuted,
+              )
+            }
             Text(
               text = stringResource(R.string.app_name),
               style = MaterialTheme.typography.headlineMedium,
@@ -188,33 +192,45 @@ fun ScannerScreen(
               maxLines = 1,
               overflow = TextOverflow.Ellipsis,
             )
-            Text(
-              text = stringResource(R.string.app_tagline),
-              style = MaterialTheme.typography.bodyMedium,
-              color = colors.textSecondary,
-              maxLines = 1,
-              overflow = TextOverflow.Ellipsis,
+          }
+        }
+
+        BadgedBox(
+          badge = {
+            if (activeQueueCount > 0) {
+              Badge(
+                containerColor = colors.primary,
+                contentColor = colors.onPrimary,
+              ) {
+                Text("$activeQueueCount", style = MaterialTheme.typography.labelSmall)
+              }
+            }
+          }
+        ) {
+          Surface(
+            onClick = onOpenDownloads,
+            shape = RoundedCornerShape(8.dp),
+            color = if (activeQueueCount > 0) colors.primary.copy(alpha = 0.14f) else colors.surface,
+            border =
+              BorderStroke(
+                1.dp,
+                if (activeQueueCount > 0) colors.primary.copy(alpha = 0.65f) else colors.borderSubtle,
+              ),
+            modifier =
+              Modifier
+                .minimumInteractiveComponentSize()
+                .size(44.dp)
+                .testTag("scan_open_downloads_btn"),
+          ) {
+            Icon(
+              imageVector = Icons.Rounded.Download,
+              contentDescription = stringResource(R.string.scan_open_downloads),
+              tint = if (activeQueueCount > 0) colors.primary else colors.textPrimary,
+              modifier = Modifier.padding(10.dp),
             )
           }
         }
-        Spacer(Modifier.width(8.dp))
-        Surface(
-          onClick = onOpenSettings,
-          shape = RoundedCornerShape(12.dp),
-          color = colors.surface,
-          border = BorderStroke(1.dp, colors.borderSubtle),
-          modifier = Modifier.minimumInteractiveComponentSize().size(44.dp).testTag("scanner_settings_btn"),
-        ) {
-          Icon(
-            imageVector = Icons.Rounded.Settings,
-            contentDescription = stringResource(R.string.settings_title),
-            tint = colors.textSecondary,
-            modifier = Modifier.padding(10.dp),
-          )
-        }
       }
-
-      Spacer(Modifier.height(NexoSpacing.xs))
 
       AnimatedVisibility(visible = !clipboardSuggestion.isNullOrBlank()) {
         Surface(
@@ -223,26 +239,26 @@ fun ScannerScreen(
               .fillMaxWidth()
               .padding(bottom = NexoSpacing.xs)
               .testTag("clipboard_suggestion_banner"),
-          shape = RoundedCornerShape(14.dp),
-          color = colors.primary.copy(alpha = 0.14f),
-          border = BorderStroke(1.dp, colors.primary.copy(alpha = 0.55f)),
+          shape = RoundedCornerShape(8.dp),
+          color = colors.surfaceElevated,
+          border = BorderStroke(1.dp, colors.primary),
         ) {
           Row(
-            modifier = Modifier.fillMaxWidth().padding(horizontal = 12.dp, vertical = 8.dp),
+            modifier = Modifier.fillMaxWidth().padding(horizontal = 10.dp, vertical = 8.dp),
             verticalAlignment = Alignment.CenterVertically,
             horizontalArrangement = Arrangement.spacedBy(8.dp),
           ) {
             Icon(
               imageVector = Icons.Rounded.ContentPaste,
               contentDescription = null,
-              tint = colors.primaryGlow,
-              modifier = Modifier.size(18.dp),
+              tint = colors.primary,
+              modifier = Modifier.size(16.dp),
             )
             Column(modifier = Modifier.weight(1f)) {
               Text(
                 text = stringResource(R.string.clipboard_detected_title),
                 style = MaterialTheme.typography.labelSmall,
-                color = colors.primaryGlow,
+                color = colors.primary,
               )
               Text(
                 text = clipboardSuggestion.orEmpty(),
@@ -254,10 +270,10 @@ fun ScannerScreen(
             }
             Button(
               onClick = onAcceptClipboard,
-              shape = RoundedCornerShape(10.dp),
-              contentPadding = PaddingValues(horizontal = 12.dp, vertical = 6.dp),
+              shape = RoundedCornerShape(6.dp),
+              contentPadding = PaddingValues(horizontal = 10.dp, vertical = 4.dp),
               colors = ButtonDefaults.buttonColors(containerColor = colors.primary),
-              modifier = Modifier.testTag("clipboard_scan_now_btn"),
+              modifier = Modifier.height(34.dp).testTag("clipboard_scan_now_btn"),
             ) {
               Text(stringResource(R.string.clipboard_scan_btn), style = MaterialTheme.typography.labelSmall)
             }
@@ -276,60 +292,79 @@ fun ScannerScreen(
         }
       }
 
-      // Input & Scan Control Card
+      // Swiss Unified Command Box
       Surface(
         modifier =
           Modifier
             .fillMaxWidth()
             .onGloballyPositioned { onReportSearchBounds(it.boundsInRoot()) },
-        shape = RoundedCornerShape(18.dp),
+        shape = RoundedCornerShape(10.dp),
         color = colors.surface,
         border = BorderStroke(1.dp, colors.borderSubtle),
       ) {
-        Column(modifier = Modifier.padding(NexoSpacing.sm)) {
+        Column(
+          modifier = Modifier.padding(10.dp),
+          verticalArrangement = Arrangement.spacedBy(8.dp),
+        ) {
+          // Single-line Platform Switch (left) + Scan Mode Toggle (right)
           Row(
-            modifier = Modifier.fillMaxWidth().padding(bottom = 8.dp),
+            modifier = Modifier.fillMaxWidth(),
+            horizontalArrangement = Arrangement.SpaceBetween,
             verticalAlignment = Alignment.CenterVertically,
-            horizontalArrangement = Arrangement.spacedBy(8.dp),
           ) {
-            Text(
-              text = stringResource(R.string.scan_platform_label),
-              style = MaterialTheme.typography.labelMedium,
-              color = colors.textSecondary,
-            )
-            PlatformType.entries.filter { it.isSupported }.forEach { platform ->
-              val selected = state.selectedPlatform == platform
-              FilterChip(
-                selected = selected,
-                onClick = { onSelectPlatform(platform) },
-                label = {
-                  Text(
-                    text = platform.displayName,
-                    style = MaterialTheme.typography.labelMedium,
-                    fontWeight = if (selected) FontWeight.SemiBold else FontWeight.Normal,
-                  )
-                },
-                colors =
-                  FilterChipDefaults.filterChipColors(
-                    selectedContainerColor =
-                      if (platform == PlatformType.DOUYIN) colors.warningAmber.copy(alpha = 0.22f)
-                      else colors.primary.copy(alpha = 0.24f),
-                    selectedLabelColor =
-                      if (platform == PlatformType.DOUYIN) colors.warningAmber
-                      else colors.primaryGlow,
-                    containerColor = colors.background,
-                    labelColor = colors.textSecondary,
-                  ),
-                border =
-                  FilterChipDefaults.filterChipBorder(
-                    enabled = true,
-                    selected = selected,
-                    borderColor = colors.borderSubtle,
-                    selectedBorderColor =
-                      if (platform == PlatformType.DOUYIN) colors.warningAmber else colors.primary,
-                  ),
-                modifier = Modifier.testTag("scan_platform_${platform.id}"),
-              )
+            Surface(
+              shape = RoundedCornerShape(6.dp),
+              color = colors.background,
+              border = BorderStroke(1.dp, colors.borderSubtle),
+            ) {
+              Row(modifier = Modifier.padding(2.dp), horizontalArrangement = Arrangement.spacedBy(2.dp)) {
+                PlatformType.entries.filter { it.isSupported }.forEach { platform ->
+                  val selected = state.selectedPlatform == platform
+                  Surface(
+                    onClick = { onSelectPlatform(platform) },
+                    shape = RoundedCornerShape(4.dp),
+                    color = if (selected) colors.textPrimary else Color.Transparent,
+                    modifier = Modifier.testTag("scan_platform_${platform.id}"),
+                  ) {
+                    Text(
+                      text = platform.displayName,
+                      style = MaterialTheme.typography.labelSmall,
+                      fontWeight = FontWeight.Bold,
+                      color = if (selected) colors.background else colors.textSecondary,
+                      modifier = Modifier.padding(horizontal = 10.dp, vertical = 5.dp),
+                    )
+                  }
+                }
+              }
+            }
+
+            Surface(
+              shape = RoundedCornerShape(6.dp),
+              color = colors.background,
+              border = BorderStroke(1.dp, colors.borderSubtle),
+            ) {
+              Row(modifier = Modifier.padding(2.dp), horizontalArrangement = Arrangement.spacedBy(2.dp)) {
+                listOf(
+                  ScanMode.LATEST_30 to stringResource(R.string.scan_mode_short_30),
+                  ScanMode.ALL to stringResource(R.string.scan_mode_short_all),
+                ).forEach { (mode, label) ->
+                  val selected = state.scanMode == mode
+                  Surface(
+                    onClick = { onScanModeChange(mode) },
+                    shape = RoundedCornerShape(4.dp),
+                    color = if (selected) colors.primary else Color.Transparent,
+                    modifier = Modifier.testTag("scan_mode_${mode.name.lowercase()}"),
+                  ) {
+                    Text(
+                      text = label,
+                      style = MaterialTheme.typography.labelSmall,
+                      fontWeight = FontWeight.Bold,
+                      color = if (selected) colors.onPrimary else colors.textSecondary,
+                      modifier = Modifier.padding(horizontal = 9.dp, vertical = 5.dp),
+                    )
+                  }
+                }
+              }
             }
           }
 
@@ -337,146 +372,100 @@ fun ScannerScreen(
             if (state.selectedPlatform == PlatformType.DOUYIN) R.string.scan_input_hint_douyin
             else R.string.scan_input_hint_tiktok
 
-          OutlinedTextField(
-            value = state.inputText,
-            onValueChange = onInputChange,
-            placeholder = {
-              Text(
-                text = stringResource(hintRes),
-                style = MaterialTheme.typography.bodyMedium,
-                color = colors.textMuted,
-              )
-            },
-            leadingIcon = {
-              Icon(Icons.Rounded.Link, contentDescription = null, tint = colors.textSecondary)
-            },
-            trailingIcon = {
-              if (state.inputText.isNotEmpty()) {
-                IconButton(
-                  onClick = { onInputChange("") },
-                  modifier = Modifier.testTag("scan_clear_input_btn"),
-                ) {
-                  Icon(
-                    imageVector = Icons.Rounded.Close,
-                    contentDescription = stringResource(R.string.scan_clear_input),
-                    tint = colors.textSecondary,
-                  )
-                }
-              }
-            },
-            singleLine = true,
-            keyboardOptions = KeyboardOptions(imeAction = ImeAction.Search),
-            keyboardActions =
-              KeyboardActions(
-                onSearch = {
-                  if (state.inputText.isNotBlank()) {
-                    focusManager.clearFocus()
-                    haptic.performHapticFeedback(HapticFeedbackType.TextHandleMove)
-                    onStartScan()
-                  }
-                }
-              ),
-            shape = RoundedCornerShape(14.dp),
-            colors =
-              OutlinedTextFieldDefaults.colors(
-                focusedContainerColor = colors.background,
-                unfocusedContainerColor = colors.background,
-                focusedBorderColor = colors.primary,
-                unfocusedBorderColor = colors.borderSubtle,
-                focusedTextColor = colors.textPrimary,
-                unfocusedTextColor = colors.textPrimary,
-              ),
-            modifier = Modifier.fillMaxWidth().testTag("scan_url_input"),
-          )
-
-          Spacer(Modifier.height(NexoSpacing.xs))
-
           Row(
             modifier = Modifier.fillMaxWidth(),
-            horizontalArrangement = Arrangement.spacedBy(NexoSpacing.xs),
+            horizontalArrangement = Arrangement.spacedBy(8.dp),
             verticalAlignment = Alignment.CenterVertically,
           ) {
-            OutlinedButton(
-              onClick = {
-                val cm = context.getSystemService(Context.CLIPBOARD_SERVICE) as? ClipboardManager
-                val clipText = cm?.primaryClip?.getItemAt(0)?.coerceToText(context)?.toString().orEmpty()
-                if (clipText.isNotBlank()) onInputChange(clipText.trim())
+            OutlinedTextField(
+              value = state.inputText,
+              onValueChange = onInputChange,
+              placeholder = {
+                Text(
+                  text = stringResource(hintRes),
+                  style = MaterialTheme.typography.bodyMedium,
+                  color = colors.textMuted,
+                  maxLines = 1,
+                  overflow = TextOverflow.Ellipsis,
+                )
               },
-              shape = RoundedCornerShape(14.dp),
-              border = BorderStroke(1.dp, colors.borderSubtle),
-              modifier = Modifier.weight(0.44f).height(48.dp).testTag("scan_paste_btn"),
+              trailingIcon = {
+                if (state.inputText.isNotEmpty()) {
+                  IconButton(
+                    onClick = { onInputChange("") },
+                    modifier = Modifier.testTag("scan_clear_input_btn"),
+                  ) {
+                    Icon(
+                      imageVector = Icons.Rounded.Close,
+                      contentDescription = stringResource(R.string.scan_clear_input),
+                      tint = colors.textSecondary,
+                    )
+                  }
+                } else {
+                  IconButton(
+                    onClick = {
+                      val cm = context.getSystemService(Context.CLIPBOARD_SERVICE) as? ClipboardManager
+                      val clipText = cm?.primaryClip?.getItemAt(0)?.coerceToText(context)?.toString().orEmpty()
+                      if (clipText.isNotBlank()) onInputChange(clipText.trim())
+                    },
+                    modifier = Modifier.testTag("scan_paste_btn"),
+                  ) {
+                    Icon(
+                      imageVector = Icons.Rounded.ContentPaste,
+                      contentDescription = stringResource(R.string.scan_paste),
+                      tint = colors.textSecondary,
+                    )
+                  }
+                }
+              },
+              singleLine = true,
+              keyboardOptions = KeyboardOptions(imeAction = ImeAction.Search),
+              keyboardActions =
+                KeyboardActions(
+                  onSearch = {
+                    if (state.inputText.isNotBlank()) {
+                      focusManager.clearFocus()
+                      haptic.performHapticFeedback(HapticFeedbackType.TextHandleMove)
+                      onStartScan()
+                    }
+                  }
+                ),
+              shape = RoundedCornerShape(8.dp),
+              colors =
+                OutlinedTextFieldDefaults.colors(
+                  focusedContainerColor = colors.background,
+                  unfocusedContainerColor = colors.background,
+                  focusedBorderColor = colors.primary,
+                  unfocusedBorderColor = colors.borderSubtle,
+                  focusedTextColor = colors.textPrimary,
+                  unfocusedTextColor = colors.textPrimary,
+                ),
+              modifier = Modifier.weight(1f).testTag("scan_url_input"),
+            )
+
+            Button(
+              onClick = {
+                focusManager.clearFocus()
+                haptic.performHapticFeedback(HapticFeedbackType.TextHandleMove)
+                onStartScan()
+              },
+              enabled = state.inputText.isNotBlank(),
+              shape = RoundedCornerShape(8.dp),
+              contentPadding = PaddingValues(horizontal = 14.dp),
+              colors =
+                ButtonDefaults.buttonColors(
+                  containerColor = colors.primary,
+                  contentColor = colors.onPrimary,
+                  disabledContainerColor = colors.surfaceVariant,
+                  disabledContentColor = colors.textMuted,
+                ),
+              modifier = Modifier.height(54.dp).testTag("scan_start_btn"),
             ) {
-              Icon(Icons.Rounded.ContentPaste, contentDescription = null, modifier = Modifier.size(18.dp))
-              Spacer(Modifier.width(6.dp))
-              Text(stringResource(R.string.scan_paste), maxLines = 1, overflow = TextOverflow.Ellipsis)
-            }
-
-            var modeMenuOpen by remember { mutableStateOf(false) }
-            Box(modifier = Modifier.weight(0.56f)) {
-              Row(
-                modifier = Modifier.fillMaxWidth(),
-                horizontalArrangement = Arrangement.spacedBy(2.dp),
-              ) {
-                Button(
-                  onClick = {
-                    focusManager.clearFocus()
-                    haptic.performHapticFeedback(HapticFeedbackType.TextHandleMove)
-                    onStartScan()
-                  },
-                  enabled = state.inputText.isNotBlank(),
-                  shape = RoundedCornerShape(topStart = 14.dp, bottomStart = 14.dp, topEnd = 4.dp, bottomEnd = 4.dp),
-                  colors = ButtonDefaults.buttonColors(containerColor = colors.primary),
-                  modifier = Modifier.weight(1f).height(48.dp).testTag("scan_start_btn"),
-                ) {
-                  Icon(Icons.Rounded.Search, contentDescription = null, modifier = Modifier.size(18.dp))
-                  Spacer(Modifier.width(6.dp))
-                  Text(
-                    text =
-                      "${stringResource(R.string.scan_start)} • ${
-                        if (state.scanMode == ScanMode.LATEST_30) "30" else "All"
-                      }",
-                    maxLines = 1,
-                  )
-                }
-                Button(
-                  onClick = { modeMenuOpen = true },
-                  shape = RoundedCornerShape(topStart = 4.dp, bottomStart = 4.dp, topEnd = 14.dp, bottomEnd = 14.dp),
-                  colors = ButtonDefaults.buttonColors(containerColor = colors.primary),
-                  contentPadding = PaddingValues(horizontal = 10.dp),
-                  modifier = Modifier.height(48.dp).testTag("scan_mode_dropdown_btn"),
-                ) {
-                  Icon(
-                    Icons.Rounded.ExpandMore,
-                    contentDescription = stringResource(R.string.scan_mode_all),
-                  )
-                }
-              }
-
-              DropdownMenu(
-                expanded = modeMenuOpen,
-                onDismissRequest = { modeMenuOpen = false },
-                containerColor = colors.surfaceElevated,
-              ) {
-                DropdownMenuItem(
-                  text = { Text(stringResource(R.string.scan_mode_latest_30), color = colors.textPrimary) },
-                  onClick = {
-                    onScanModeChange(ScanMode.LATEST_30)
-                    modeMenuOpen = false
-                  },
-                )
-                DropdownMenuItem(
-                  text = { Text(stringResource(R.string.scan_mode_all), color = colors.textPrimary) },
-                  onClick = {
-                    onScanModeChange(ScanMode.ALL)
-                    modeMenuOpen = false
-                  },
-                )
-              }
+              Icon(Icons.Rounded.Search, contentDescription = stringResource(R.string.scan_start), modifier = Modifier.size(20.dp))
             }
           }
 
           if (!state.errorMessage.isNullOrBlank()) {
-            Spacer(Modifier.height(NexoSpacing.xs))
             Text(
               text = state.errorMessage,
               style = MaterialTheme.typography.bodyMedium,
@@ -486,19 +475,19 @@ fun ScannerScreen(
         }
       }
 
-      Spacer(Modifier.height(NexoSpacing.sm))
+      Spacer(Modifier.height(NexoSpacing.xs))
 
       if (state.profile == null && state.videos.isEmpty() && !state.isScanning) {
         NexoEmptyState(
           icon = Icons.Rounded.Search,
           title = stringResource(R.string.scan_empty_title),
           description = stringResource(R.string.scan_empty_desc),
-          modifier = Modifier.padding(top = NexoSpacing.md),
+          modifier = Modifier.padding(top = NexoSpacing.sm),
         )
       } else if (state.profile == null && state.videos.isEmpty() && state.isScanning) {
         Surface(
-          modifier = Modifier.fillMaxWidth().padding(top = NexoSpacing.md),
-          shape = RoundedCornerShape(20.dp),
+          modifier = Modifier.fillMaxWidth().padding(top = NexoSpacing.sm),
+          shape = RoundedCornerShape(10.dp),
           color = colors.surface,
           border = BorderStroke(1.dp, colors.borderSubtle),
         ) {
@@ -507,24 +496,22 @@ fun ScannerScreen(
             horizontalAlignment = Alignment.CenterHorizontally,
             verticalArrangement = Arrangement.spacedBy(NexoSpacing.sm),
           ) {
-            CircularProgressIndicator(color = colors.primaryGlow)
+            CircularProgressIndicator(color = colors.primary, strokeWidth = 2.5.dp)
             Text(
               text = state.inputText,
-              style = MaterialTheme.typography.titleMedium,
-              color = colors.textPrimary,
+              style = MaterialTheme.typography.labelSmall,
+              color = colors.textSecondary,
               maxLines = 1,
               overflow = TextOverflow.Ellipsis,
             )
           }
         }
       } else {
-        // Content Area: supports 2-Col Grid, 3-Col Grid, and List View
-        val bottomPad = if (state.selectedIds.isNotEmpty()) 96.dp else 20.dp
+        val bottomPad = if (state.selectedIds.isNotEmpty()) 116.dp else 108.dp
         if (viewMode == ViewLayoutMode.LIST) {
           LazyColumn(
             modifier = Modifier.weight(1f),
             contentPadding = PaddingValues(bottom = bottomPad),
-            verticalArrangement = Arrangement.spacedBy(NexoSpacing.xs),
           ) {
             state.profile?.let { prof ->
               item(key = "profile_header", contentType = "profile") {
@@ -581,6 +568,7 @@ fun ScannerScreen(
                 onOpenQuality = { onOpenQualityPicker(post) },
                 onToggle = { onToggleSelect(post.externalId) },
               )
+              HorizontalDivider(color = colors.borderSubtle, thickness = 0.5.dp)
             }
           }
         } else {
@@ -589,8 +577,8 @@ fun ScannerScreen(
             columns = GridCells.Fixed(cols),
             modifier = Modifier.weight(1f),
             contentPadding = PaddingValues(bottom = bottomPad),
-            horizontalArrangement = Arrangement.spacedBy(NexoSpacing.xs),
-            verticalArrangement = Arrangement.spacedBy(NexoSpacing.xs),
+            horizontalArrangement = Arrangement.spacedBy(4.dp),
+            verticalArrangement = Arrangement.spacedBy(4.dp),
           ) {
             state.profile?.let { prof ->
               item(span = { GridItemSpan(cols) }, key = "profile_header", contentType = "profile") {
@@ -654,12 +642,12 @@ fun ScannerScreen(
       }
     }
 
-    // Sticky CTA for batch download + per-video/batch quality selector
+    // Contextual Floating Action Dock for batch download
     AnimatedVisibility(
       visible = state.selectedIds.isNotEmpty(),
       enter = fadeIn(),
       exit = fadeOut(),
-      modifier = Modifier.align(Alignment.BottomCenter).padding(NexoSpacing.md),
+      modifier = Modifier.align(Alignment.BottomCenter).padding(horizontal = NexoSpacing.md, vertical = 10.dp),
     ) {
       val selectedVideos = state.videos.filter { state.selectedIds.contains(it.externalId) }
       val singleVideo = selectedVideos.singleOrNull()?.takeIf { it.mediaType == MediaType.VIDEO }
@@ -693,72 +681,99 @@ fun ScannerScreen(
           }
         }
 
-      Row(
+      Surface(
+        shape = RoundedCornerShape(14.dp),
+        color = colors.surfaceElevated,
+        border = BorderStroke(1.dp, colors.borderSubtle),
+        shadowElevation = 6.dp,
         modifier = Modifier.fillMaxWidth(),
-        horizontalArrangement = Arrangement.spacedBy(8.dp),
-        verticalAlignment = Alignment.CenterVertically,
       ) {
-        if (selectedVideos.any { it.mediaType == MediaType.VIDEO }) {
+        Row(
+          modifier = Modifier.fillMaxWidth().padding(6.dp),
+          horizontalArrangement = Arrangement.spacedBy(6.dp),
+          verticalAlignment = Alignment.CenterVertically,
+        ) {
           Surface(
             onClick = {
-              if (singleVideo != null) onOpenQualityPicker(singleVideo)
-              else onOpenBatchQualitySheet()
+              haptic.performHapticFeedback(HapticFeedbackType.TextHandleMove)
+              onClearSelection()
             },
-            shape = RoundedCornerShape(16.dp),
-            color = colors.surfaceElevated,
-            border = BorderStroke(1.dp, colors.primary.copy(alpha = 0.55f)),
-            modifier = Modifier.height(52.dp).testTag("batch_quality_btn"),
+            shape = RoundedCornerShape(10.dp),
+            color = colors.surface,
+            border = BorderStroke(1.dp, colors.borderSubtle),
+            modifier = Modifier.height(48.dp).testTag("chip_clear_selection"),
           ) {
-            Row(
-              modifier = Modifier.padding(horizontal = 12.dp),
-              verticalAlignment = Alignment.CenterVertically,
-              horizontalArrangement = Arrangement.spacedBy(6.dp),
-            ) {
+            Box(modifier = Modifier.padding(horizontal = 12.dp), contentAlignment = Alignment.Center) {
               Icon(
-                imageVector = Icons.Rounded.HighQuality,
-                contentDescription = stringResource(R.string.quality_sheet_title),
-                tint = defaultQualityPreset.accentColor(),
+                imageVector = Icons.Rounded.Deselect,
+                contentDescription = stringResource(R.string.scan_clear_selection, state.selectedIds.size),
+                tint = colors.errorCoral,
                 modifier = Modifier.size(18.dp),
               )
-              Column(verticalArrangement = Arrangement.Center) {
-                Text(
-                  text = qualitySummaryText,
-                  style = MaterialTheme.typography.labelMedium,
-                  fontWeight = FontWeight.SemiBold,
-                  color = colors.textPrimary,
-                  maxLines = 1,
-                  overflow = TextOverflow.Ellipsis,
+            }
+          }
+
+          if (selectedVideos.any { it.mediaType == MediaType.VIDEO }) {
+            Surface(
+              onClick = {
+                if (singleVideo != null) onOpenQualityPicker(singleVideo)
+                else onOpenBatchQualitySheet()
+              },
+              shape = RoundedCornerShape(10.dp),
+              color = colors.surface,
+              border = BorderStroke(1.dp, colors.borderSubtle),
+              modifier = Modifier.height(48.dp).testTag("batch_quality_btn"),
+            ) {
+              Row(
+                modifier = Modifier.padding(horizontal = 10.dp),
+                verticalAlignment = Alignment.CenterVertically,
+                horizontalArrangement = Arrangement.spacedBy(5.dp),
+              ) {
+                Icon(
+                  imageVector = Icons.Rounded.HighQuality,
+                  contentDescription = stringResource(R.string.quality_sheet_title),
+                  tint = defaultQualityPreset.accentColor(),
+                  modifier = Modifier.size(16.dp),
                 )
-                if (totalEstimatedBytes > 0L) {
+                Column(verticalArrangement = Arrangement.Center) {
                   Text(
-                    text = stringResource(R.string.quality_est_size_prefix, formatFileBytes(totalEstimatedBytes)),
+                    text = qualitySummaryText,
                     style = MaterialTheme.typography.labelSmall,
-                    color = colors.infoCyan,
+                    fontWeight = FontWeight.Bold,
+                    color = colors.textPrimary,
                     maxLines = 1,
                   )
+                  if (totalEstimatedBytes > 0L) {
+                    Text(
+                      text = stringResource(R.string.quality_est_size_prefix, formatFileBytes(totalEstimatedBytes)),
+                      style = MaterialTheme.typography.labelSmall,
+                      color = colors.textMuted,
+                      maxLines = 1,
+                    )
+                  }
                 }
               }
             }
           }
-        }
 
-        Button(
-          onClick = {
-            haptic.performHapticFeedback(HapticFeedbackType.LongPress)
-            onDownloadSelected()
-          },
-          shape = RoundedCornerShape(16.dp),
-          colors = ButtonDefaults.buttonColors(containerColor = colors.primary),
-          modifier = Modifier.weight(1f).height(52.dp).testTag("download_selected_cta"),
-        ) {
-          Icon(Icons.Rounded.Download, contentDescription = null)
-          Spacer(Modifier.width(8.dp))
-          Text(
-            text = stringResource(R.string.scan_download_selected, state.selectedIds.size),
-            style = MaterialTheme.typography.labelLarge,
-            maxLines = 1,
-            overflow = TextOverflow.Ellipsis,
-          )
+          Button(
+            onClick = {
+              haptic.performHapticFeedback(HapticFeedbackType.LongPress)
+              onDownloadSelected()
+            },
+            shape = RoundedCornerShape(10.dp),
+            colors = ButtonDefaults.buttonColors(containerColor = colors.primary),
+            modifier = Modifier.weight(1f).height(48.dp).testTag("download_selected_cta"),
+          ) {
+            Icon(Icons.Rounded.Download, contentDescription = null, modifier = Modifier.size(18.dp))
+            Spacer(Modifier.width(6.dp))
+            Text(
+              text = stringResource(R.string.scan_download_selected, state.selectedIds.size),
+              style = MaterialTheme.typography.labelLarge,
+              maxLines = 1,
+              overflow = TextOverflow.Ellipsis,
+            )
+          }
         }
       }
     }
@@ -775,113 +790,86 @@ private fun ProfileSummaryCard(
 ) {
   val colors = NexoTheme.colors
   Surface(
-    modifier = Modifier.fillMaxWidth().padding(bottom = NexoSpacing.xs),
-    shape = RoundedCornerShape(18.dp),
+    modifier = Modifier.fillMaxWidth().padding(bottom = 6.dp),
+    shape = RoundedCornerShape(10.dp),
     color = colors.surface,
     border = BorderStroke(1.dp, colors.borderSubtle),
   ) {
-    Column(modifier = Modifier.padding(NexoSpacing.sm)) {
-      Row(
-        modifier = Modifier.fillMaxWidth(),
-        verticalAlignment = Alignment.CenterVertically,
-        horizontalArrangement = Arrangement.spacedBy(NexoSpacing.sm),
-      ) {
-        AsyncImage(
-          model = profile.avatarUrl,
-          contentDescription = profile.displayName,
-          contentScale = ContentScale.Crop,
-          modifier = Modifier.size(54.dp).clip(CircleShape).background(colors.surfaceVariant),
-        )
-        Column(modifier = Modifier.weight(1f)) {
-          Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(4.dp)) {
-            Text(
-              text = profile.displayName,
-              style = MaterialTheme.typography.titleMedium,
-              color = colors.textPrimary,
-              maxLines = 1,
-              overflow = TextOverflow.Ellipsis,
-            )
-            if (profile.verified) {
-              Icon(
-                imageVector = Icons.Rounded.Verified,
-                contentDescription = null,
-                tint = colors.infoCyan,
-                modifier = Modifier.size(16.dp),
-              )
-            }
-          }
-          Row(
-            verticalAlignment = Alignment.CenterVertically,
-            horizontalArrangement = Arrangement.spacedBy(6.dp),
-          ) {
-            StatusPillBadge(
-              text = profile.platform.displayName,
-              tint = if (profile.platform == PlatformType.DOUYIN) colors.warningAmber else colors.infoCyan,
-            )
-            Text(
-              text = "@${profile.handle}",
-              style = MaterialTheme.typography.bodyMedium,
-              color = colors.textSecondary,
-              maxLines = 1,
-              overflow = TextOverflow.Ellipsis,
+    Row(
+      modifier = Modifier.fillMaxWidth().padding(10.dp),
+      verticalAlignment = Alignment.CenterVertically,
+      horizontalArrangement = Arrangement.spacedBy(10.dp),
+    ) {
+      AsyncImage(
+        model = profile.avatarUrl,
+        contentDescription = profile.displayName,
+        contentScale = ContentScale.Crop,
+        modifier = Modifier.size(44.dp).clip(CircleShape).background(colors.surfaceVariant),
+      )
+      Column(modifier = Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(2.dp)) {
+        Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(4.dp)) {
+          Text(
+            text = profile.displayName,
+            style = MaterialTheme.typography.titleSmall,
+            color = colors.textPrimary,
+            maxLines = 1,
+            overflow = TextOverflow.Ellipsis,
+          )
+          if (profile.verified) {
+            Icon(
+              imageVector = Icons.Rounded.Verified,
+              contentDescription = null,
+              tint = colors.infoCyan,
+              modifier = Modifier.size(14.dp),
             )
           }
         }
-        Surface(
-          onClick = onSaveChannel,
-          shape = RoundedCornerShape(12.dp),
-          color = if (isSaved) colors.successEmerald.copy(alpha = 0.18f) else colors.primary.copy(alpha = 0.18f),
-          border = BorderStroke(1.dp, if (isSaved) colors.successEmerald else colors.primary),
-          modifier = Modifier.minimumInteractiveComponentSize().testTag("save_channel_btn"),
+        Text(
+          text = "@${profile.handle} · ${formatCompactCount(profile.followerCount)} · $videosScanned",
+          style = MaterialTheme.typography.labelSmall,
+          color = colors.textSecondary,
+          maxLines = 1,
+          overflow = TextOverflow.Ellipsis,
+        )
+      }
+      Surface(
+        onClick = onSaveChannel,
+        shape = RoundedCornerShape(6.dp),
+        color = if (isSaved) colors.successEmerald.copy(alpha = 0.14f) else colors.primary.copy(alpha = 0.14f),
+        border = BorderStroke(1.dp, if (isSaved) colors.successEmerald else colors.primary),
+        modifier = Modifier.minimumInteractiveComponentSize().testTag("save_channel_btn"),
+      ) {
+        Row(
+          modifier = Modifier.padding(horizontal = 8.dp, vertical = 7.dp),
+          verticalAlignment = Alignment.CenterVertically,
+          horizontalArrangement = Arrangement.spacedBy(4.dp),
         ) {
-          Row(
-            modifier = Modifier.padding(horizontal = 10.dp, vertical = 8.dp),
-            verticalAlignment = Alignment.CenterVertically,
-            horizontalArrangement = Arrangement.spacedBy(4.dp),
-          ) {
-            Icon(
-              imageVector = if (isSaved) Icons.Rounded.Bookmark else Icons.Rounded.BookmarkBorder,
-              contentDescription = null,
-              tint = if (isSaved) colors.successEmerald else colors.primaryGlow,
-              modifier = Modifier.size(16.dp),
-            )
-            Text(
-              text = stringResource(if (isSaved) R.string.scan_channel_saved else R.string.scan_save_channel),
-              style = MaterialTheme.typography.labelSmall,
-              color = if (isSaved) colors.successEmerald else colors.textPrimary,
-            )
-          }
+          Icon(
+            imageVector = if (isSaved) Icons.Rounded.Bookmark else Icons.Rounded.BookmarkBorder,
+            contentDescription = null,
+            tint = if (isSaved) colors.successEmerald else colors.primary,
+            modifier = Modifier.size(15.dp),
+          )
+          Text(
+            text = stringResource(if (isSaved) R.string.scan_channel_saved else R.string.scan_save_channel),
+            style = MaterialTheme.typography.labelSmall,
+            color = if (isSaved) colors.successEmerald else colors.textPrimary,
+          )
         }
       }
-
-      Spacer(Modifier.height(NexoSpacing.xs))
-
-      Row(
-        modifier = Modifier.fillMaxWidth(),
-        horizontalArrangement = Arrangement.SpaceBetween,
-        verticalAlignment = Alignment.CenterVertically,
+      Surface(
+        onClick = onOpenRules,
+        shape = RoundedCornerShape(6.dp),
+        color = colors.background,
+        border = BorderStroke(1.dp, colors.borderSubtle),
+        modifier = Modifier.minimumInteractiveComponentSize().testTag("scanner_channel_rules_btn"),
       ) {
-        Row(horizontalArrangement = Arrangement.spacedBy(NexoSpacing.md)) {
-          Column {
-            Text(formatCompactCount(profile.followerCount), style = MaterialTheme.typography.titleMedium, color = colors.textPrimary)
-            Text(stringResource(R.string.scan_followers), style = MaterialTheme.typography.labelSmall, color = colors.textMuted)
-          }
-          Column {
-            Text("$videosScanned", style = MaterialTheme.typography.titleMedium, color = colors.textPrimary)
-            Text(stringResource(R.string.scan_videos_found), style = MaterialTheme.typography.labelSmall, color = colors.textMuted)
-          }
-        }
-        OutlinedButton(
-          onClick = onOpenRules,
-          shape = RoundedCornerShape(12.dp),
-          border = BorderStroke(1.dp, colors.borderSubtle),
-          contentPadding = PaddingValues(horizontal = 12.dp, vertical = 6.dp),
-          modifier = Modifier.testTag("scanner_channel_rules_btn"),
-        ) {
-          Icon(Icons.Rounded.Tune, contentDescription = null, modifier = Modifier.size(16.dp))
-          Spacer(Modifier.width(6.dp))
-          Text(stringResource(R.string.scan_channel_rules), style = MaterialTheme.typography.labelSmall)
-        }
+        Icon(
+          imageVector = Icons.Rounded.Tune,
+          contentDescription = stringResource(R.string.scan_channel_rules),
+          tint = colors.textSecondary,
+          modifier = Modifier.padding(8.dp).size(16.dp),
+        )
       }
     }
   }
@@ -909,73 +897,49 @@ private fun SelectionToolbar(
     Row(
       modifier = Modifier.weight(1f).horizontalScroll(rememberScrollState()),
       horizontalArrangement = Arrangement.spacedBy(6.dp),
+      verticalAlignment = Alignment.CenterVertically,
     ) {
-      if (selectedCount > 0) {
-        FilterChip(
-          selected = true,
-          onClick = onClearSelection,
-          label = { Text(stringResource(R.string.scan_clear_selection, selectedCount), style = MaterialTheme.typography.labelSmall) },
-          leadingIcon = { Icon(Icons.Rounded.Deselect, contentDescription = null, modifier = Modifier.size(16.dp), tint = colors.onPrimary) },
-          colors = FilterChipDefaults.filterChipColors(selectedContainerColor = colors.errorCoral, selectedLabelColor = colors.onPrimary),
-          modifier = Modifier.testTag("chip_clear_selection"),
-        )
-      }
-      FilterChip(
-        selected = true,
+      SwissToolChip(
+        label = "${defaultQualityPreset.localizedShortLabel()} ▾",
+        icon = Icons.Rounded.HighQuality,
+        tint = presetAccent,
+        highlighted = true,
         onClick = onOpenBatchQualitySheet,
-        label = {
-          Text(
-            text = "${defaultQualityPreset.localizedShortLabel()} ▾",
-            style = MaterialTheme.typography.labelSmall,
-            fontWeight = FontWeight.SemiBold,
-          )
-        },
-        leadingIcon = {
-          Icon(
-            imageVector = Icons.Rounded.HighQuality,
-            contentDescription = stringResource(R.string.quality_preset_title),
-            tint = presetAccent,
-            modifier = Modifier.size(16.dp),
-          )
-        },
-        colors =
-          FilterChipDefaults.filterChipColors(
-            selectedContainerColor = presetAccent.copy(alpha = 0.16f),
-            selectedLabelColor = colors.textPrimary,
-          ),
-        border =
-          FilterChipDefaults.filterChipBorder(
-            enabled = true,
-            selected = true,
-            selectedBorderColor = presetAccent.copy(alpha = 0.55f),
-            borderColor = colors.borderSubtle,
-          ),
         modifier = Modifier.testTag("toolbar_quality_preset_btn"),
       )
-      FilterChip(
-        selected = false,
+      SwissToolChip(
+        label = stringResource(R.string.scan_select_all),
+        icon = Icons.Rounded.CheckCircle,
+        tint = colors.textPrimary,
+        highlighted = selectedCount > 0,
         onClick = onSelectAll,
-        label = { Text(stringResource(R.string.scan_select_all), style = MaterialTheme.typography.labelSmall) },
-        leadingIcon = { Icon(Icons.Rounded.CheckCircle, contentDescription = null, modifier = Modifier.size(16.dp), tint = colors.successEmerald) },
-        colors = FilterChipDefaults.filterChipColors(containerColor = colors.surface, labelColor = colors.textPrimary),
         modifier = Modifier.testTag("chip_select_all"),
       )
-      FilterChip(
-        selected = false,
+      SwissToolChip(
+        label = stringResource(R.string.scan_skip_downloaded),
+        icon = Icons.Rounded.FilterAltOff,
+        tint = colors.textSecondary,
+        highlighted = false,
         onClick = onSkipDownloaded,
-        label = { Text(stringResource(R.string.scan_skip_downloaded), style = MaterialTheme.typography.labelSmall) },
-        leadingIcon = { Icon(Icons.Rounded.FilterAltOff, contentDescription = null, modifier = Modifier.size(16.dp), tint = colors.primaryGlow) },
-        colors = FilterChipDefaults.filterChipColors(containerColor = colors.surface, labelColor = colors.textPrimary),
         modifier = Modifier.testTag("chip_skip_downloaded"),
       )
-      FilterChip(
-        selected = false,
+      SwissToolChip(
+        label = stringResource(R.string.scan_select_latest_30),
+        icon = Icons.Rounded.Star,
+        tint = colors.warningAmber,
+        highlighted = false,
         onClick = onSelectLatest30,
-        label = { Text(stringResource(R.string.scan_select_latest_30), style = MaterialTheme.typography.labelSmall) },
-        leadingIcon = { Icon(Icons.Rounded.Star, contentDescription = null, modifier = Modifier.size(16.dp), tint = colors.warningAmber) },
-        colors = FilterChipDefaults.filterChipColors(containerColor = colors.surface, labelColor = colors.textPrimary),
         modifier = Modifier.testTag("chip_select_30"),
       )
+      if (selectedCount > 0) {
+        SwissToolChip(
+          label = stringResource(R.string.scan_clear_selection, selectedCount),
+          icon = Icons.Rounded.Close,
+          tint = colors.errorCoral,
+          highlighted = false,
+          onClick = onClearSelection,
+        )
+      }
     }
 
     Spacer(Modifier.width(6.dp))
@@ -987,17 +951,45 @@ private fun SelectionToolbar(
       }
     Surface(
       onClick = onCycleViewMode,
-      shape = RoundedCornerShape(10.dp),
-      color = colors.surfaceElevated,
+      shape = RoundedCornerShape(6.dp),
+      color = colors.surface,
       border = BorderStroke(1.dp, colors.borderSubtle),
-      modifier = Modifier.minimumInteractiveComponentSize().testTag("toggle_view_mode_btn"),
+      modifier = Modifier.minimumInteractiveComponentSize().size(36.dp).testTag("toggle_view_mode_btn"),
     ) {
       Icon(
         imageVector = modeIcon,
         contentDescription = stringResource(R.string.view_mode_grid2),
-        tint = colors.primaryGlow,
-        modifier = Modifier.padding(10.dp).size(20.dp),
+        tint = colors.textPrimary,
+        modifier = Modifier.padding(8.dp).size(18.dp),
       )
+    }
+  }
+}
+
+@Composable
+private fun SwissToolChip(
+  label: String,
+  icon: androidx.compose.ui.graphics.vector.ImageVector,
+  tint: Color,
+  highlighted: Boolean,
+  onClick: () -> Unit,
+  modifier: Modifier = Modifier,
+) {
+  val colors = NexoTheme.colors
+  Surface(
+    onClick = onClick,
+    shape = RoundedCornerShape(6.dp),
+    color = if (highlighted) colors.surfaceElevated else colors.surface,
+    border = BorderStroke(1.dp, if (highlighted) tint.copy(alpha = 0.55f) else colors.borderSubtle),
+    modifier = modifier.height(34.dp),
+  ) {
+    Row(
+      modifier = Modifier.padding(horizontal = 8.dp),
+      verticalAlignment = Alignment.CenterVertically,
+      horizontalArrangement = Arrangement.spacedBy(4.dp),
+    ) {
+      Icon(imageVector = icon, contentDescription = null, tint = tint, modifier = Modifier.size(14.dp))
+      Text(text = label, style = MaterialTheme.typography.labelSmall, color = colors.textPrimary, maxLines = 1)
     }
   }
 }
@@ -1021,11 +1013,11 @@ private fun VideoGridCard(
         .aspectRatio(0.75f)
         .clickable(onClick = onToggle)
         .testTag("video_card_${post.externalId}"),
-    shape = RoundedCornerShape(16.dp),
+    shape = RoundedCornerShape(6.dp),
     color = colors.surface,
     border =
       BorderStroke(
-        width = if (isSelected) 2.dp else 1.dp,
+        width = if (isSelected) 2.dp else 0.5.dp,
         color = if (isSelected) colors.primary else colors.borderSubtle,
       ),
   ) {
@@ -1043,7 +1035,7 @@ private fun VideoGridCard(
             .background(
               Brush.verticalGradient(
                 0f to Color.Transparent,
-                0.55f to Color.Transparent,
+                0.6f to Color.Transparent,
                 1f to Color.Black.copy(alpha = 0.78f),
               )
             )
@@ -1053,34 +1045,31 @@ private fun VideoGridCard(
         val badgeText = qualityOption?.shortBadgeText ?: stringResource(R.string.quality_choose_short)
         val badgeColor =
           when {
-            qualityOption?.isUltraHd == true -> colors.warningAmber
+            qualityOption?.isUltraHd == true -> colors.primary
             qualityOption?.is2kOrHigher == true || qualityOption?.isHighFps == true -> colors.infoCyan
             isCustomQuality -> colors.primary
-            else -> Color.Black.copy(alpha = 0.72f)
+            else -> Color.Black.copy(alpha = 0.75f)
           }
         val textColor =
-          if (qualityOption?.isUltraHd == true || qualityOption?.is2kOrHigher == true || qualityOption?.isHighFps == true) {
-            Color.Black
-          } else {
-            Color.White
-          }
+          if (qualityOption?.is2kOrHigher == true || qualityOption?.isHighFps == true) Color.Black
+          else Color.White
         Surface(
           onClick = onOpenQuality,
-          shape = RoundedCornerShape(8.dp),
+          shape = RoundedCornerShape(4.dp),
           color = badgeColor,
           border =
             BorderStroke(
-              width = if (isCustomQuality) 1.5.dp else 1.dp,
-              color = if (isCustomQuality) colors.primaryGlow else Color.White.copy(alpha = 0.35f),
+              width = 1.dp,
+              color = Color.White.copy(alpha = if (isCustomQuality) 0.75f else 0.25f),
             ),
           modifier =
             Modifier
               .align(Alignment.TopStart)
-              .padding(6.dp)
+              .padding(5.dp)
               .testTag("video_quality_btn_${post.externalId}"),
         ) {
           Row(
-            modifier = Modifier.padding(horizontal = if (compact) 5.dp else 7.dp, vertical = 3.dp),
+            modifier = Modifier.padding(horizontal = if (compact) 4.dp else 6.dp, vertical = 2.dp),
             verticalAlignment = Alignment.CenterVertically,
             horizontalArrangement = Arrangement.spacedBy(3.dp),
           ) {
@@ -1089,7 +1078,7 @@ private fun VideoGridCard(
                 imageVector = Icons.Rounded.Tune,
                 contentDescription = null,
                 tint = textColor,
-                modifier = Modifier.size(11.dp),
+                modifier = Modifier.size(10.dp),
               )
             }
             Text(
@@ -1103,10 +1092,9 @@ private fun VideoGridCard(
         }
       }
 
-      // Single clean top-right checkbox (corrected from double box in mockup)
       Surface(
-        modifier = Modifier.align(Alignment.TopEnd).padding(8.dp).size(24.dp),
-        shape = RoundedCornerShape(7.dp),
+        modifier = Modifier.align(Alignment.TopEnd).padding(6.dp).size(22.dp),
+        shape = RoundedCornerShape(4.dp),
         color = if (isSelected) colors.primary else Color.Black.copy(alpha = 0.55f),
         border = BorderStroke(1.5.dp, if (isSelected) colors.primary else Color.White.copy(alpha = 0.85f)),
       ) {
@@ -1115,7 +1103,7 @@ private fun VideoGridCard(
             imageVector = Icons.Rounded.Check,
             contentDescription = null,
             tint = Color.White,
-            modifier = Modifier.padding(3.dp),
+            modifier = Modifier.padding(2.dp),
           )
         }
       }
@@ -1124,18 +1112,18 @@ private fun VideoGridCard(
         StatusPillBadge(
           text = stringResource(R.string.scan_downloaded_badge),
           tint = colors.successEmerald,
-          modifier = Modifier.align(Alignment.BottomEnd).padding(end = 6.dp, bottom = if (compact) 24.dp else 28.dp),
+          modifier = Modifier.align(Alignment.BottomEnd).padding(end = 5.dp, bottom = if (compact) 22.dp else 26.dp),
         )
       }
 
       Row(
-        modifier = Modifier.align(Alignment.BottomStart).fillMaxWidth().padding(horizontal = 8.dp, vertical = 6.dp),
+        modifier = Modifier.align(Alignment.BottomStart).fillMaxWidth().padding(horizontal = 6.dp, vertical = 5.dp),
         horizontalArrangement = Arrangement.SpaceBetween,
         verticalAlignment = Alignment.CenterVertically,
       ) {
         Surface(
-          shape = RoundedCornerShape(6.dp),
-          color = Color.Black.copy(alpha = 0.6f),
+          shape = RoundedCornerShape(3.dp),
+          color = Color.Black.copy(alpha = 0.7f),
         ) {
           Text(
             text =
@@ -1143,12 +1131,12 @@ private fun VideoGridCard(
               else formatDurationSec(post.durationSec),
             style = MaterialTheme.typography.labelSmall,
             color = Color.White,
-            modifier = Modifier.padding(horizontal = 5.dp, vertical = 2.dp),
+            modifier = Modifier.padding(horizontal = 4.dp, vertical = 1.dp),
           )
         }
         if (!compact) {
           Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(3.dp)) {
-            Icon(Icons.Rounded.Visibility, contentDescription = null, tint = Color.White, modifier = Modifier.size(12.dp))
+            Icon(Icons.Rounded.Visibility, contentDescription = null, tint = Color.White, modifier = Modifier.size(11.dp))
             Text(
               text = formatCompactCount(post.viewCount),
               style = MaterialTheme.typography.labelSmall,
@@ -1172,107 +1160,79 @@ private fun VideoListRow(
   onToggle: () -> Unit,
 ) {
   val colors = NexoTheme.colors
-  Surface(
+  Row(
     modifier =
       Modifier
         .fillMaxWidth()
+        .background(if (isSelected) colors.primary.copy(alpha = 0.08f) else colors.background)
         .clickable(onClick = onToggle)
+        .padding(vertical = 8.dp, horizontal = 4.dp)
         .testTag("video_list_${post.externalId}"),
-    shape = RoundedCornerShape(14.dp),
-    color = colors.surface,
-    border = BorderStroke(if (isSelected) 1.5.dp else 1.dp, if (isSelected) colors.primary else colors.borderSubtle),
+    verticalAlignment = Alignment.CenterVertically,
+    horizontalArrangement = Arrangement.spacedBy(10.dp),
   ) {
-    Row(
-      modifier = Modifier.padding(NexoSpacing.xs),
-      verticalAlignment = Alignment.CenterVertically,
-      horizontalArrangement = Arrangement.spacedBy(NexoSpacing.sm),
-    ) {
-      AsyncImage(
-        model = post.thumbnailUrl,
-        contentDescription = post.title,
-        contentScale = ContentScale.Crop,
-        modifier = Modifier.size(width = 64.dp, height = 80.dp).clip(RoundedCornerShape(10.dp)),
+    AsyncImage(
+      model = post.thumbnailUrl,
+      contentDescription = post.title,
+      contentScale = ContentScale.Crop,
+      modifier = Modifier.size(width = 52.dp, height = 66.dp).clip(RoundedCornerShape(6.dp)),
+    )
+    Column(modifier = Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(4.dp)) {
+      Text(
+        text = post.title,
+        style = MaterialTheme.typography.bodyMedium,
+        fontWeight = FontWeight.SemiBold,
+        color = colors.textPrimary,
+        maxLines = 2,
+        overflow = TextOverflow.Ellipsis,
       )
-      Column(modifier = Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(4.dp)) {
+      Row(horizontalArrangement = Arrangement.spacedBy(8.dp), verticalAlignment = Alignment.CenterVertically) {
         Text(
-          text = post.title,
-          style = MaterialTheme.typography.bodyMedium,
-          fontWeight = FontWeight.SemiBold,
-          color = colors.textPrimary,
-          maxLines = 2,
-          overflow = TextOverflow.Ellipsis,
+          text = "${formatDurationSec(post.durationSec)} · ${formatCompactCount(post.viewCount)}",
+          style = MaterialTheme.typography.labelSmall,
+          color = colors.textSecondary,
         )
-        Row(horizontalArrangement = Arrangement.spacedBy(8.dp), verticalAlignment = Alignment.CenterVertically) {
-          Text(
-            text = formatDurationSec(post.durationSec),
-            style = MaterialTheme.typography.labelSmall,
-            color = colors.textSecondary,
-          )
-          Text(
-            text = "• ${formatCompactCount(post.viewCount)} views",
-            style = MaterialTheme.typography.labelSmall,
-            color = colors.textSecondary,
-          )
+        if (post.mediaType == MediaType.VIDEO) {
+          val badgeText = qualityOption?.shortBadgeText ?: stringResource(R.string.quality_choose_short)
+          val tint = if (isCustomQuality) colors.primary else qualityAccentColor(qualityOption)
+          Surface(
+            onClick = onOpenQuality,
+            shape = RoundedCornerShape(4.dp),
+            color = tint.copy(alpha = 0.14f),
+            border = BorderStroke(1.dp, tint.copy(alpha = 0.45f)),
+            modifier = Modifier.testTag("video_quality_btn_${post.externalId}"),
+          ) {
+            Text(
+              text = "$badgeText ▾",
+              style = MaterialTheme.typography.labelSmall,
+              fontWeight = FontWeight.Bold,
+              color = tint,
+              modifier = Modifier.padding(horizontal = 6.dp, vertical = 2.dp),
+            )
+          }
+          val sizeText = formatEffectiveSizeText(qualityOption, post.durationSec)
+          if (!sizeText.isNullOrBlank()) {
+            Text(
+              text = sizeText,
+              style = MaterialTheme.typography.labelSmall,
+              color = colors.textMuted,
+              maxLines = 1,
+            )
+          }
         }
-        Row(
-          horizontalArrangement = Arrangement.spacedBy(6.dp),
-          verticalAlignment = Alignment.CenterVertically,
-        ) {
-          if (post.mediaType == MediaType.VIDEO) {
-            val badgeText = qualityOption?.shortBadgeText ?: stringResource(R.string.quality_choose_short)
-            val tint = if (isCustomQuality) colors.primaryGlow else qualityAccentColor(qualityOption)
-            Surface(
-              onClick = onOpenQuality,
-              shape = RoundedCornerShape(999.dp),
-              color = tint.copy(alpha = 0.15f),
-              border = BorderStroke(1.dp, tint.copy(alpha = 0.45f)),
-              modifier = Modifier.testTag("video_quality_btn_${post.externalId}"),
-            ) {
-              Row(
-                modifier = Modifier.padding(horizontal = 8.dp, vertical = 3.dp),
-                verticalAlignment = Alignment.CenterVertically,
-                horizontalArrangement = Arrangement.spacedBy(3.dp),
-              ) {
-                if (isCustomQuality) {
-                  Icon(
-                    imageVector = Icons.Rounded.Tune,
-                    contentDescription = null,
-                    tint = tint,
-                    modifier = Modifier.size(11.dp),
-                  )
-                }
-                Text(
-                  text = "$badgeText ▾",
-                  style = MaterialTheme.typography.labelSmall,
-                  fontWeight = FontWeight.Bold,
-                  color = tint,
-                )
-              }
-            }
-            val sizeText = formatEffectiveSizeText(qualityOption, post.durationSec)
-            if (!sizeText.isNullOrBlank()) {
-              Text(
-                text = sizeText,
-                style = MaterialTheme.typography.labelSmall,
-                color = colors.textSecondary,
-                maxLines = 1,
-              )
-            }
-          }
-          if (isDownloaded) {
-            StatusPillBadge(text = stringResource(R.string.scan_downloaded_badge), tint = colors.successEmerald)
-          }
+        if (isDownloaded) {
+          StatusPillBadge(text = stringResource(R.string.scan_downloaded_badge), tint = colors.successEmerald)
         }
       }
-      Surface(
-        modifier = Modifier.padding(end = 6.dp).size(24.dp),
-        shape = RoundedCornerShape(7.dp),
-        color = if (isSelected) colors.primary else colors.background,
-        border = BorderStroke(1.5.dp, if (isSelected) colors.primary else colors.textMuted),
-      ) {
-        if (isSelected) {
-          Icon(Icons.Rounded.Check, contentDescription = null, tint = Color.White, modifier = Modifier.padding(3.dp))
-        }
+    }
+    Surface(
+      modifier = Modifier.size(22.dp),
+      shape = RoundedCornerShape(4.dp),
+      color = if (isSelected) colors.primary else colors.surface,
+      border = BorderStroke(1.5.dp, if (isSelected) colors.primary else colors.borderSubtle),
+    ) {
+      if (isSelected) {
+        Icon(Icons.Rounded.Check, contentDescription = null, tint = Color.White, modifier = Modifier.padding(2.dp))
       }
     }
   }

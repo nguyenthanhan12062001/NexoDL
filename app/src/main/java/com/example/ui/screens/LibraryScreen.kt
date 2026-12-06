@@ -4,6 +4,7 @@ import androidx.activity.compose.BackHandler
 import androidx.compose.animation.AnimatedVisibility
 import androidx.compose.foundation.BorderStroke
 import androidx.compose.foundation.ExperimentalFoundationApi
+import androidx.compose.foundation.background
 import androidx.compose.foundation.combinedClickable
 import androidx.compose.foundation.horizontalScroll
 import androidx.compose.foundation.layout.Arrangement
@@ -25,37 +26,38 @@ import androidx.compose.foundation.lazy.grid.LazyVerticalGrid
 import androidx.compose.foundation.lazy.grid.items
 import androidx.compose.foundation.lazy.items
 import androidx.compose.foundation.rememberScrollState
-import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.automirrored.rounded.DriveFileMove
 import androidx.compose.material.icons.rounded.Check
 import androidx.compose.material.icons.rounded.CheckCircle
 import androidx.compose.material.icons.rounded.Close
 import androidx.compose.material.icons.rounded.Delete
 import androidx.compose.material.icons.rounded.Deselect
-import androidx.compose.material.icons.automirrored.rounded.DriveFileMove
 import androidx.compose.material.icons.rounded.Folder
 import androidx.compose.material.icons.rounded.Image
 import androidx.compose.material.icons.rounded.PlayArrow
 import androidx.compose.material.icons.rounded.Search
 import androidx.compose.material.icons.rounded.SelectAll
 import androidx.compose.material.icons.rounded.Share
+import androidx.compose.material.icons.rounded.Sort
 import androidx.compose.material.icons.rounded.Storage
 import androidx.compose.material.icons.rounded.VideoLibrary
 import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.Button
 import androidx.compose.material3.ButtonDefaults
-import androidx.compose.material3.FilterChip
-import androidx.compose.material3.FilterChipDefaults
+import androidx.compose.material3.DropdownMenu
+import androidx.compose.material3.DropdownMenuItem
+import androidx.compose.material3.HorizontalDivider
 import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
 import androidx.compose.material3.MaterialTheme
-import androidx.compose.material3.OutlinedButton
 import androidx.compose.material3.OutlinedTextField
 import androidx.compose.material3.OutlinedTextFieldDefaults
 import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
+import androidx.compose.material3.minimumInteractiveComponentSize
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
@@ -63,7 +65,7 @@ import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
-import androidx.compose.ui.draw.clip
+import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.testTag
@@ -118,6 +120,7 @@ fun LibraryScreen(
   var selectedIds by remember { mutableStateOf<Set<String>>(emptySet()) }
   var showAlbumDialog by remember { mutableStateOf(false) }
   var showDeleteDialog by remember { mutableStateOf(false) }
+  var sortMenuOpen by remember { mutableStateOf(false) }
   var targetAlbumText by remember { mutableStateOf("") }
 
   BackHandler(enabled = selectedIds.isNotEmpty() || selectedGroupBucket != null) {
@@ -168,76 +171,150 @@ fun LibraryScreen(
       }
     }
 
+  val totalBytes = remember(mediaItems) { mediaItems.sumOf { it.fileSizeBytes } }
+
   Box(modifier = modifier.fillMaxSize()) {
     Column(modifier = Modifier.fillMaxSize().padding(horizontal = NexoSpacing.md)) {
       NexoScreenHeader(
         title = stringResource(R.string.lib_title),
-        subtitle = stringResource(R.string.lib_subtitle),
+        subtitle = "",
         icon = Icons.Rounded.VideoLibrary,
+        eyebrow = "02 / ${stringResource(R.string.nav_library).uppercase()} · ${mediaItems.size}",
         trailingContent = {
           Row(horizontalArrangement = Arrangement.spacedBy(6.dp), verticalAlignment = Alignment.CenterVertically) {
-            OutlinedButton(
+            Surface(
               onClick = {
                 val exportText = filteredItems.joinToString("\n\n") { item ->
                   "Title: ${item.title}\nChannel: @${item.channelHandle}\nType: ${item.mediaType}\nDuration: ${item.durationSec}s\nSize: ${item.fileSizeBytes} bytes\nURI: ${item.localUri}"
                 }
                 shareTextContent(context, exportText.ifBlank { "No media items in library." }, "NexoDL Media List")
               },
-              shape = RoundedCornerShape(12.dp),
+              shape = RoundedCornerShape(8.dp),
+              color = colors.surface,
               border = BorderStroke(1.dp, colors.borderSubtle),
-              contentPadding = PaddingValues(horizontal = 10.dp, vertical = 6.dp),
-              modifier = Modifier.testTag("export_media_list_btn"),
+              modifier = Modifier.minimumInteractiveComponentSize().size(42.dp).testTag("export_media_list_btn"),
             ) {
-              Icon(Icons.Rounded.Share, contentDescription = null, modifier = Modifier.size(14.dp), tint = colors.primaryGlow)
-              Spacer(Modifier.width(4.dp))
-              Text(stringResource(R.string.lib_export_list), style = MaterialTheme.typography.labelSmall)
+              Icon(
+                imageVector = Icons.Rounded.Share,
+                contentDescription = stringResource(R.string.lib_export_list),
+                tint = colors.textPrimary,
+                modifier = Modifier.padding(10.dp),
+              )
             }
 
-            OutlinedButton(
+            Surface(
               onClick = onOpenStorageManager,
-              shape = RoundedCornerShape(12.dp),
+              shape = RoundedCornerShape(8.dp),
+              color = colors.surface,
               border = BorderStroke(1.dp, colors.borderSubtle),
-              contentPadding = PaddingValues(horizontal = 12.dp, vertical = 6.dp),
-              modifier = Modifier.testTag("open_storage_manager_btn"),
+              modifier = Modifier.height(42.dp).testTag("open_storage_manager_btn"),
             ) {
-              Icon(Icons.Rounded.Storage, contentDescription = null, modifier = Modifier.size(16.dp), tint = colors.infoCyan)
-              Spacer(Modifier.width(6.dp))
-              Text(stringResource(R.string.lib_storage_btn), style = MaterialTheme.typography.labelSmall)
+              Row(
+                modifier = Modifier.padding(horizontal = 10.dp),
+                verticalAlignment = Alignment.CenterVertically,
+                horizontalArrangement = Arrangement.spacedBy(5.dp),
+              ) {
+                Icon(Icons.Rounded.Storage, contentDescription = null, modifier = Modifier.size(16.dp), tint = colors.primary)
+                Text(
+                  text = if (totalBytes > 0L) formatFileBytes(totalBytes) else stringResource(R.string.lib_storage_btn),
+                  style = MaterialTheme.typography.labelSmall,
+                  color = colors.textPrimary,
+                )
+              }
             }
           }
         },
       )
 
-      OutlinedTextField(
-        value = searchQuery,
-        onValueChange = { searchQuery = it },
-        placeholder = { Text(stringResource(R.string.lib_search_hint), style = MaterialTheme.typography.bodyMedium, color = colors.textMuted) },
-        leadingIcon = { Icon(Icons.Rounded.Search, contentDescription = null, tint = colors.textSecondary) },
-        trailingIcon = {
-          if (searchQuery.isNotBlank()) {
-            IconButton(onClick = { searchQuery = "" }) {
-              Icon(Icons.Rounded.Close, contentDescription = stringResource(R.string.action_close))
+      // Compact Search + Sort row
+      Row(
+        modifier = Modifier.fillMaxWidth(),
+        horizontalArrangement = Arrangement.spacedBy(8.dp),
+        verticalAlignment = Alignment.CenterVertically,
+      ) {
+        OutlinedTextField(
+          value = searchQuery,
+          onValueChange = { searchQuery = it },
+          placeholder = {
+            Text(
+              stringResource(R.string.lib_search_hint),
+              style = MaterialTheme.typography.bodyMedium,
+              color = colors.textMuted,
+              maxLines = 1,
+              overflow = TextOverflow.Ellipsis,
+            )
+          },
+          leadingIcon = { Icon(Icons.Rounded.Search, contentDescription = null, tint = colors.textSecondary) },
+          trailingIcon = {
+            if (searchQuery.isNotBlank()) {
+              IconButton(onClick = { searchQuery = "" }) {
+                Icon(Icons.Rounded.Close, contentDescription = stringResource(R.string.action_close))
+              }
+            }
+          },
+          singleLine = true,
+          shape = RoundedCornerShape(8.dp),
+          colors =
+            OutlinedTextFieldDefaults.colors(
+              focusedContainerColor = colors.surface,
+              unfocusedContainerColor = colors.surface,
+              focusedBorderColor = colors.primary,
+              unfocusedBorderColor = colors.borderSubtle,
+            ),
+          modifier = Modifier.weight(1f).testTag("lib_search_input"),
+        )
+
+        Box {
+          Surface(
+            onClick = { sortMenuOpen = true },
+            shape = RoundedCornerShape(8.dp),
+            color = colors.surface,
+            border = BorderStroke(1.dp, colors.borderSubtle),
+            modifier = Modifier.minimumInteractiveComponentSize().size(52.dp).testTag("lib_sort_menu_btn"),
+          ) {
+            Icon(
+              imageVector = Icons.Rounded.Sort,
+              contentDescription = stringResource(R.string.dl_sort_label),
+              tint = colors.textPrimary,
+              modifier = Modifier.padding(14.dp),
+            )
+          }
+          DropdownMenu(
+            expanded = sortMenuOpen,
+            onDismissRequest = { sortMenuOpen = false },
+            containerColor = colors.surfaceElevated,
+          ) {
+            listOf(
+              LibrarySortOrder.NEWEST to R.string.lib_sort_newest,
+              LibrarySortOrder.LARGEST to R.string.lib_sort_largest,
+              LibrarySortOrder.LONGEST to R.string.lib_sort_longest,
+            ).forEach { (order, labelRes) ->
+              DropdownMenuItem(
+                text = {
+                  Text(
+                    text = stringResource(labelRes),
+                    color = if (sortOrder == order) colors.primary else colors.textPrimary,
+                    fontWeight = if (sortOrder == order) FontWeight.Bold else FontWeight.Normal,
+                  )
+                },
+                onClick = {
+                  sortOrder = order
+                  sortMenuOpen = false
+                },
+                modifier = Modifier.testTag("lib_sort_${order.name.lowercase()}"),
+              )
             }
           }
-        },
-        singleLine = true,
-        shape = RoundedCornerShape(14.dp),
-        colors =
-          OutlinedTextFieldDefaults.colors(
-            focusedContainerColor = colors.surface,
-            unfocusedContainerColor = colors.surface,
-            focusedBorderColor = colors.primary,
-            unfocusedBorderColor = colors.borderSubtle,
-          ),
-        modifier = Modifier.fillMaxWidth().testTag("lib_search_input"),
-      )
+        }
+      }
 
-      Spacer(Modifier.height(NexoSpacing.xs))
+      Spacer(Modifier.height(8.dp))
 
-      // Type filters
+      // Single compact sticky strip combining Type & Group filters
       Row(
         modifier = Modifier.fillMaxWidth().horizontalScroll(rememberScrollState()),
         horizontalArrangement = Arrangement.spacedBy(6.dp),
+        verticalAlignment = Alignment.CenterVertically,
       ) {
         listOf(
           null to R.string.lib_filter_all,
@@ -245,95 +322,76 @@ fun LibraryScreen(
           MediaType.PHOTO_SLIDE to R.string.lib_filter_photo,
           MediaType.AUDIO to R.string.lib_filter_audio,
         ).forEach { (type, labelRes) ->
-          FilterChip(
-            selected = typeFilter == type,
+          val active = typeFilter == type
+          Surface(
             onClick = { typeFilter = type },
-            label = { Text(stringResource(labelRes), style = MaterialTheme.typography.labelSmall) },
-            colors = FilterChipDefaults.filterChipColors(selectedContainerColor = colors.primary),
-          )
+            shape = RoundedCornerShape(6.dp),
+            color = if (active) colors.textPrimary else colors.surface,
+            border = BorderStroke(1.dp, if (active) colors.textPrimary else colors.borderSubtle),
+          ) {
+            Text(
+              text = stringResource(labelRes),
+              style = MaterialTheme.typography.labelSmall,
+              fontWeight = if (active) FontWeight.Bold else FontWeight.Medium,
+              color = if (active) colors.background else colors.textSecondary,
+              modifier = Modifier.padding(horizontal = 10.dp, vertical = 6.dp),
+            )
+          }
         }
-      }
 
-      // Album / Folder Grouping Chips
-      Row(
-        modifier = Modifier.fillMaxWidth().horizontalScroll(rememberScrollState()),
-        horizontalArrangement = Arrangement.spacedBy(6.dp),
-      ) {
+        Box(modifier = Modifier.width(1.dp).height(18.dp).background(colors.borderSubtle))
+
         listOf(
           LibraryGroupMode.ALL to R.string.lib_group_all,
           LibraryGroupMode.CHANNEL to R.string.lib_group_channel,
           LibraryGroupMode.MONTH to R.string.lib_group_month,
           LibraryGroupMode.ALBUM to R.string.lib_group_album,
         ).forEach { (mode, labelRes) ->
-          FilterChip(
-            selected = groupMode == mode,
+          val active = groupMode == mode
+          Surface(
             onClick = {
               groupMode = mode
               selectedGroupBucket = null
             },
-            label = { Text(stringResource(labelRes), style = MaterialTheme.typography.labelSmall) },
-            colors = FilterChipDefaults.filterChipColors(selectedContainerColor = colors.surfaceElevated),
-          )
+            shape = RoundedCornerShape(6.dp),
+            color = if (active) colors.primary.copy(alpha = 0.16f) else colors.surface,
+            border = BorderStroke(1.dp, if (active) colors.primary else colors.borderSubtle),
+          ) {
+            Text(
+              text = stringResource(labelRes),
+              style = MaterialTheme.typography.labelSmall,
+              fontWeight = if (active) FontWeight.Bold else FontWeight.Medium,
+              color = if (active) colors.primary else colors.textSecondary,
+              modifier = Modifier.padding(horizontal = 10.dp, vertical = 6.dp),
+            )
+          }
         }
       }
 
-      // Sort order chips
-      Row(
-        modifier = Modifier.fillMaxWidth().horizontalScroll(rememberScrollState()),
-        horizontalArrangement = Arrangement.spacedBy(6.dp),
-        verticalAlignment = Alignment.CenterVertically,
-      ) {
-        Text(
-          text = stringResource(R.string.dl_sort_label) + ":",
-          style = MaterialTheme.typography.labelSmall,
-          color = colors.textSecondary,
-        )
-        listOf(
-          LibrarySortOrder.NEWEST to R.string.lib_sort_newest,
-          LibrarySortOrder.LARGEST to R.string.lib_sort_largest,
-          LibrarySortOrder.LONGEST to R.string.lib_sort_longest,
-        ).forEach { (order, labelRes) ->
-          FilterChip(
-            selected = sortOrder == order,
-            onClick = { sortOrder = order },
-            label = { Text(stringResource(labelRes), style = MaterialTheme.typography.labelSmall) },
-            colors =
-              FilterChipDefaults.filterChipColors(
-                selectedContainerColor = colors.surfaceElevated,
-                selectedLabelColor = colors.primaryGlow,
-                containerColor = colors.surface,
-                labelColor = colors.textSecondary,
-              ),
-            modifier = Modifier.testTag("lib_sort_${order.name.lowercase()}"),
-          )
-        }
-      }
+      Spacer(Modifier.height(8.dp))
 
       if (groupMode != LibraryGroupMode.ALL && selectedGroupBucket == null && buckets.isNotEmpty()) {
         LazyColumn(
           modifier = Modifier.weight(1f),
-          contentPadding = PaddingValues(bottom = 84.dp),
-          verticalArrangement = Arrangement.spacedBy(NexoSpacing.xs),
+          contentPadding = PaddingValues(bottom = 108.dp),
         ) {
           items(items = buckets, key = { it.first }) { (bucketName, count) ->
-            Surface(
-              onClick = { selectedGroupBucket = bucketName },
-              shape = RoundedCornerShape(14.dp),
-              color = colors.surface,
-              border = BorderStroke(1.dp, colors.borderSubtle),
+            Row(
+              modifier =
+                Modifier
+                  .fillMaxWidth()
+                  .combinedClickable(onClick = { selectedGroupBucket = bucketName })
+                  .padding(vertical = 14.dp, horizontal = 4.dp),
+              verticalAlignment = Alignment.CenterVertically,
+              horizontalArrangement = Arrangement.SpaceBetween,
             ) {
-              Row(
-                modifier = Modifier.fillMaxWidth().padding(NexoSpacing.md),
-                verticalAlignment = Alignment.CenterVertically,
-                horizontalArrangement = Arrangement.SpaceBetween,
-              ) {
-                Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(10.dp)) {
-                  Icon(Icons.Rounded.Folder, contentDescription = null, tint = colors.primaryGlow)
-                  Text(bucketName, style = MaterialTheme.typography.titleMedium, color = colors.textPrimary)
-                }
-                Text("$count", style = MaterialTheme.typography.labelLarge, color = colors.textSecondary)
+              Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(10.dp)) {
+                Icon(Icons.Rounded.Folder, contentDescription = null, tint = colors.primary, modifier = Modifier.size(20.dp))
+                Text(bucketName, style = MaterialTheme.typography.titleSmall, color = colors.textPrimary)
               }
+              Text("$count", style = MaterialTheme.typography.labelSmall, color = colors.textSecondary)
             }
+            HorizontalDivider(color = colors.borderSubtle, thickness = 0.5.dp)
           }
         }
       } else if (filteredItems.isEmpty()) {
@@ -346,11 +404,11 @@ fun LibraryScreen(
       } else {
         if (selectedGroupBucket != null) {
           Row(
-            modifier = Modifier.fillMaxWidth().padding(vertical = 4.dp),
+            modifier = Modifier.fillMaxWidth().padding(vertical = 2.dp),
             verticalAlignment = Alignment.CenterVertically,
             horizontalArrangement = Arrangement.SpaceBetween,
           ) {
-            Text(selectedGroupBucket!!, style = MaterialTheme.typography.titleMedium, color = colors.infoCyan)
+            Text(selectedGroupBucket!!, style = MaterialTheme.typography.titleSmall, color = colors.primary)
             TextButton(onClick = { selectedGroupBucket = null }) {
               Text(stringResource(R.string.action_back))
             }
@@ -361,55 +419,55 @@ fun LibraryScreen(
         val allSelected = allFilteredIds.isNotEmpty() && selectedIds.containsAll(allFilteredIds)
 
         Row(
-          modifier = Modifier.fillMaxWidth().padding(vertical = 4.dp),
+          modifier = Modifier.fillMaxWidth().padding(bottom = 6.dp),
           verticalAlignment = Alignment.CenterVertically,
           horizontalArrangement = Arrangement.SpaceBetween,
         ) {
           Text(
-            text = if (selectedIds.isNotEmpty()) {
-              stringResource(R.string.lib_selected_count, selectedIds.size, filteredItems.size)
-            } else {
-              stringResource(R.string.lib_items_count, filteredItems.size)
-            },
-            style = MaterialTheme.typography.labelMedium,
-            color = if (selectedIds.isNotEmpty()) colors.primaryGlow else colors.textSecondary,
+            text =
+              if (selectedIds.isNotEmpty()) {
+                stringResource(R.string.lib_selected_count, selectedIds.size, filteredItems.size)
+              } else {
+                stringResource(R.string.lib_items_count, filteredItems.size)
+              },
+            style = MaterialTheme.typography.labelSmall,
+            color = if (selectedIds.isNotEmpty()) colors.primary else colors.textMuted,
           )
 
-          FilterChip(
-            selected = allSelected,
-            onClick = {
-              selectedIds = if (allSelected) emptySet() else allFilteredIds
-            },
-            label = {
-              Text(
-                stringResource(if (allSelected) R.string.lib_deselect_all else R.string.lib_select_all),
-                style = MaterialTheme.typography.labelSmall,
-              )
-            },
-            leadingIcon = {
+          Surface(
+            onClick = { selectedIds = if (allSelected) emptySet() else allFilteredIds },
+            shape = RoundedCornerShape(6.dp),
+            color = if (allSelected) colors.primary.copy(alpha = 0.14f) else colors.surface,
+            border = BorderStroke(1.dp, if (allSelected) colors.primary else colors.borderSubtle),
+            modifier = Modifier.testTag("lib_select_all_btn"),
+          ) {
+            Row(
+              modifier = Modifier.padding(horizontal = 8.dp, vertical = 5.dp),
+              verticalAlignment = Alignment.CenterVertically,
+              horizontalArrangement = Arrangement.spacedBy(4.dp),
+            ) {
               Icon(
                 imageVector = if (allSelected) Icons.Rounded.CheckCircle else Icons.Rounded.SelectAll,
                 contentDescription = null,
-                modifier = Modifier.size(16.dp),
-                tint = if (allSelected) colors.primaryGlow else colors.textSecondary,
+                modifier = Modifier.size(14.dp),
+                tint = if (allSelected) colors.primary else colors.textSecondary,
               )
-            },
-            colors = FilterChipDefaults.filterChipColors(
-              selectedContainerColor = colors.surfaceElevated,
-              selectedLabelColor = colors.primaryGlow,
-              containerColor = colors.surface,
-              labelColor = colors.textPrimary,
-            ),
-            modifier = Modifier.testTag("lib_select_all_btn"),
-          )
+              Text(
+                text = stringResource(if (allSelected) R.string.lib_deselect_all else R.string.lib_select_all),
+                style = MaterialTheme.typography.labelSmall,
+                color = if (allSelected) colors.primary else colors.textPrimary,
+              )
+            }
+          }
         }
 
+        // Architectural tight editorial grid
         LazyVerticalGrid(
-          columns = GridCells.Fixed(2),
+          columns = GridCells.Fixed(3),
           modifier = Modifier.weight(1f),
-          contentPadding = PaddingValues(bottom = if (selectedIds.isNotEmpty()) 96.dp else 20.dp),
-          horizontalArrangement = Arrangement.spacedBy(NexoSpacing.xs),
-          verticalArrangement = Arrangement.spacedBy(NexoSpacing.xs),
+          contentPadding = PaddingValues(bottom = 112.dp),
+          horizontalArrangement = Arrangement.spacedBy(3.dp),
+          verticalArrangement = Arrangement.spacedBy(3.dp),
         ) {
           items(items = filteredItems, key = { it.id }, contentType = { "lib_media_item" }) { item ->
             val isSelected = selectedIds.contains(item.id)
@@ -417,7 +475,7 @@ fun LibraryScreen(
               modifier =
                 Modifier
                   .fillMaxWidth()
-                  .aspectRatio(0.8f)
+                  .aspectRatio(0.72f)
                   .combinedClickable(
                     onClick = {
                       if (selectedIds.isNotEmpty()) {
@@ -432,9 +490,9 @@ fun LibraryScreen(
                     },
                   )
                   .testTag("lib_item_${item.externalId}"),
-              shape = RoundedCornerShape(16.dp),
+              shape = RoundedCornerShape(4.dp),
               color = colors.surface,
-              border = BorderStroke(if (isSelected) 2.dp else 1.dp, if (isSelected) colors.primary else colors.borderSubtle),
+              border = BorderStroke(if (isSelected) 2.dp else 0.5.dp, if (isSelected) colors.primary else colors.borderSubtle),
             ) {
               Box(modifier = Modifier.fillMaxSize()) {
                 LocalMediaThumbnail(
@@ -444,55 +502,75 @@ fun LibraryScreen(
                   modifier = Modifier.fillMaxSize(),
                 )
 
+                Box(
+                  modifier =
+                    Modifier
+                      .fillMaxSize()
+                      .background(
+                        Brush.verticalGradient(
+                          0f to Color.Transparent,
+                          0.62f to Color.Transparent,
+                          1f to Color.Black.copy(alpha = 0.78f),
+                        )
+                      )
+                )
+
                 if (item.mediaType == MediaType.VIDEO) {
-                  Surface(
-                    shape = CircleShape,
-                    color = Color.Black.copy(alpha = 0.55f),
-                    modifier = Modifier.align(Alignment.Center).size(42.dp),
-                  ) {
-                    Icon(Icons.Rounded.PlayArrow, contentDescription = null, tint = Color.White, modifier = Modifier.padding(8.dp))
-                  }
+                  Icon(
+                    Icons.Rounded.PlayArrow,
+                    contentDescription = null,
+                    tint = Color.White.copy(alpha = 0.9f),
+                    modifier = Modifier.align(Alignment.TopStart).padding(5.dp).size(16.dp),
+                  )
                 } else if (item.mediaType == MediaType.PHOTO_SLIDE) {
                   Icon(
                     Icons.Rounded.Image,
                     contentDescription = null,
-                    tint = Color.White,
-                    modifier = Modifier.align(Alignment.TopStart).padding(8.dp).size(18.dp),
+                    tint = Color.White.copy(alpha = 0.9f),
+                    modifier = Modifier.align(Alignment.TopStart).padding(5.dp).size(15.dp),
                   )
                 }
 
                 if (selectedIds.isNotEmpty()) {
                   Surface(
-                    modifier = Modifier.align(Alignment.TopEnd).padding(8.dp).size(24.dp),
-                    shape = RoundedCornerShape(7.dp),
-                    color = if (isSelected) colors.primary else Color.Black.copy(alpha = 0.5f),
+                    modifier = Modifier.align(Alignment.TopEnd).padding(5.dp).size(20.dp),
+                    shape = RoundedCornerShape(4.dp),
+                    color = if (isSelected) colors.primary else Color.Black.copy(alpha = 0.55f),
                     border = BorderStroke(1.5.dp, Color.White),
                   ) {
                     if (isSelected) {
-                      Icon(Icons.Rounded.Check, contentDescription = null, tint = Color.White, modifier = Modifier.padding(3.dp))
+                      Icon(Icons.Rounded.Check, contentDescription = null, tint = Color.White, modifier = Modifier.padding(2.dp))
                     }
                   }
                 }
 
-                Surface(
-                  modifier = Modifier.align(Alignment.BottomCenter).fillMaxWidth(),
-                  color = Color.Black.copy(alpha = 0.7f),
+                Row(
+                  modifier = Modifier.align(Alignment.BottomCenter).fillMaxWidth().padding(horizontal = 5.dp, vertical = 4.dp),
+                  horizontalArrangement = Arrangement.SpaceBetween,
+                  verticalAlignment = Alignment.CenterVertically,
                 ) {
-                  Column(modifier = Modifier.padding(8.dp)) {
+                  Surface(
+                    shape = RoundedCornerShape(3.dp),
+                    color = Color.Black.copy(alpha = 0.72f),
+                  ) {
                     Text(
-                      text = item.title,
+                      text =
+                        when (item.mediaType) {
+                          MediaType.PHOTO_SLIDE -> "SLIDE"
+                          MediaType.AUDIO -> "MP3"
+                          MediaType.VIDEO -> formatDurationSec(item.durationSec)
+                        },
                       style = MaterialTheme.typography.labelSmall,
                       color = Color.White,
-                      maxLines = 1,
-                      overflow = TextOverflow.Ellipsis,
-                    )
-                    Text(
-                      text = "@${item.channelHandle} • ${formatDurationSec(item.durationSec)} • ${formatFileBytes(item.fileSizeBytes)}",
-                      style = MaterialTheme.typography.labelSmall,
-                      color = colors.textSecondary,
-                      maxLines = 1,
+                      modifier = Modifier.padding(horizontal = 4.dp, vertical = 1.dp),
                     )
                   }
+                  Text(
+                    text = formatFileBytes(item.fileSizeBytes),
+                    style = MaterialTheme.typography.labelSmall,
+                    color = Color.White.copy(alpha = 0.85f),
+                    maxLines = 1,
+                  )
                 }
               }
             }
@@ -504,20 +582,21 @@ fun LibraryScreen(
     // Multi-select batch action bar
     AnimatedVisibility(
       visible = selectedIds.isNotEmpty(),
-      modifier = Modifier.align(Alignment.BottomCenter).padding(NexoSpacing.md),
+      modifier = Modifier.align(Alignment.BottomCenter).padding(horizontal = NexoSpacing.md, vertical = 12.dp),
     ) {
       val selectedEntities = filteredItems.filter { selectedIds.contains(it.id) }
       Surface(
-        shape = RoundedCornerShape(18.dp),
+        shape = RoundedCornerShape(14.dp),
         color = colors.surfaceElevated,
         border = BorderStroke(1.dp, colors.primary),
+        shadowElevation = 6.dp,
       ) {
         Row(
-          modifier = Modifier.fillMaxWidth().padding(horizontal = NexoSpacing.sm, vertical = NexoSpacing.xs),
+          modifier = Modifier.fillMaxWidth().padding(horizontal = 10.dp, vertical = 6.dp),
           horizontalArrangement = Arrangement.SpaceEvenly,
           verticalAlignment = Alignment.CenterVertically,
         ) {
-          Text("${selectedEntities.size}", style = MaterialTheme.typography.titleMedium, color = colors.primaryGlow)
+          Text("${selectedEntities.size}", style = MaterialTheme.typography.titleMedium, color = colors.primary)
           IconButton(
             onClick = {
               val allFilteredIds = filteredItems.map { it.id }.toSet()
@@ -529,7 +608,7 @@ fun LibraryScreen(
             Icon(
               imageVector = if (allSelectedInBar) Icons.Rounded.Deselect else Icons.Rounded.SelectAll,
               contentDescription = stringResource(if (allSelectedInBar) R.string.lib_deselect_all else R.string.lib_select_all),
-              tint = colors.primaryGlow,
+              tint = colors.primary,
             )
           }
           IconButton(onClick = { showAlbumDialog = true }) {

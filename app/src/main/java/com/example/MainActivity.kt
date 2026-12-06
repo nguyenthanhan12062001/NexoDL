@@ -13,28 +13,34 @@ import androidx.activity.compose.setContent
 import androidx.activity.enableEdgeToEdge
 import androidx.activity.result.contract.ActivityResultContracts
 import androidx.activity.viewModels
+import androidx.compose.animation.animateColorAsState
+import androidx.compose.foundation.BorderStroke
+import androidx.compose.foundation.background
+import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.WindowInsets
 import androidx.compose.foundation.layout.fillMaxSize
+import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.navigationBarsPadding
 import androidx.compose.foundation.layout.padding
+import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.statusBarsPadding
+import androidx.compose.foundation.shape.CircleShape
+import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
-import androidx.compose.material.icons.rounded.Bookmark
-import androidx.compose.material.icons.rounded.Download
 import androidx.compose.material.icons.rounded.Search
+import androidx.compose.material.icons.rounded.Settings
 import androidx.compose.material.icons.rounded.VideoLibrary
-import androidx.compose.material3.Badge
-import androidx.compose.material3.BadgedBox
 import androidx.compose.material3.Icon
-import androidx.compose.material3.NavigationBar
-import androidx.compose.material3.NavigationBarItem
-import androidx.compose.material3.NavigationBarItemDefaults
+import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Scaffold
 import androidx.compose.material3.SnackbarHost
 import androidx.compose.material3.SnackbarHostState
+import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
+import androidx.compose.material3.minimumInteractiveComponentSize
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.CompositionLocalProvider
 import androidx.compose.runtime.DisposableEffect
@@ -44,14 +50,19 @@ import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.setValue
+import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.geometry.Rect
+import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.layout.boundsInRoot
 import androidx.compose.ui.layout.onGloballyPositioned
 import androidx.compose.ui.platform.LocalConfiguration
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.res.stringResource
+import androidx.compose.ui.text.font.FontWeight
+import androidx.compose.ui.text.style.TextOverflow
+import androidx.compose.ui.unit.dp
 import androidx.core.content.ContextCompat
 import androidx.lifecycle.Lifecycle
 import androidx.lifecycle.LifecycleEventObserver
@@ -63,7 +74,6 @@ import com.example.data.local.SavedChannelEntity
 import com.example.ui.LocaleHelper
 import com.example.ui.MainTab
 import com.example.ui.NexoViewModel
-import com.example.ui.components.AdvancedSettingsSheet
 import com.example.ui.components.BatchQualityPickerSheet
 import com.example.ui.components.CaptchaVerificationDialog
 import com.example.ui.components.ChannelRulesSheet
@@ -73,16 +83,18 @@ import com.example.ui.components.LiveActivityDock
 import com.example.ui.components.LiveLogBottomSheet
 import com.example.ui.components.UpdateAvailableDialog
 import com.example.ui.components.VideoQualityPickerSheet
-import com.example.update.GitHubUpdateChecker
-import com.example.update.UpdateNotificationHelper
-import com.example.ui.screens.ChannelsScreen
 import com.example.ui.screens.DownloadsScreen
 import com.example.ui.screens.LibraryScreen
+import com.example.ui.screens.SavedChannelsScreen
 import com.example.ui.screens.ScannerScreen
+import com.example.ui.screens.SettingsScreen
 import com.example.ui.screens.StorageManagerScreen
 import com.example.ui.screens.VideoPlayerScreen
 import com.example.ui.theme.NexoDLTheme
+import com.example.ui.theme.NexoSpacing
 import com.example.ui.theme.NexoTheme
+import com.example.update.GitHubUpdateChecker
+import com.example.update.UpdateNotificationHelper
 
 class MainActivity : ComponentActivity() {
 
@@ -147,6 +159,7 @@ private fun NexoRootContent(viewModel: NexoViewModel) {
   val context = LocalContext.current
 
   val activeTab by viewModel.activeTab.collectAsStateWithLifecycle()
+  val showDownloadsScreen by viewModel.showDownloadsScreen.collectAsStateWithLifecycle()
   val scannerState by viewModel.scannerState.collectAsStateWithLifecycle()
   val prefs by viewModel.preferences.collectAsStateWithLifecycle()
   val tasks by viewModel.downloadTasks.collectAsStateWithLifecycle()
@@ -186,7 +199,7 @@ private fun NexoRootContent(viewModel: NexoViewModel) {
   }
 
   var showLogSheet by rememberSaveable { mutableStateOf(false) }
-  var showSettingsSheet by rememberSaveable { mutableStateOf(false) }
+  var showSavedChannels by rememberSaveable { mutableStateOf(false) }
   var editingChannelRules by remember { mutableStateOf<SavedChannelEntity?>(null) }
   var showStorageManager by rememberSaveable { mutableStateOf(false) }
   var playerPlaylist by remember { mutableStateOf<Pair<List<DownloadedMediaEntity>, Int>?>(null) }
@@ -222,13 +235,28 @@ private fun NexoRootContent(viewModel: NexoViewModel) {
     }
   }
 
+  val activeQueueCount =
+    tasks.count {
+      it.status == DownloadStatus.DOWNLOADING ||
+        it.status == DownloadStatus.QUEUED ||
+        it.status == DownloadStatus.WAITING_NETWORK
+    }
+
   Box(modifier = Modifier.fillMaxSize()) {
     Scaffold(
       containerColor = colors.background,
       contentWindowInsets = WindowInsets(0, 0, 0, 0),
       snackbarHost = { SnackbarHost(snackbarHostState) },
       bottomBar = {
-        Column(modifier = Modifier.navigationBarsPadding()) {
+        Column(
+          modifier =
+            Modifier
+              .fillMaxWidth()
+              .navigationBarsPadding()
+              .padding(horizontal = NexoSpacing.md)
+              .padding(bottom = 10.dp),
+          verticalArrangement = Arrangement.spacedBy(8.dp),
+        ) {
           LiveActivityDock(
             banner = liveBanner,
             onOpenLog = { showLogSheet = true },
@@ -242,51 +270,15 @@ private fun NexoRootContent(viewModel: NexoViewModel) {
             },
           )
 
-          val activeQueueCount =
-            tasks.count { it.status == DownloadStatus.DOWNLOADING || it.status == DownloadStatus.QUEUED }
-
-          NavigationBar(
-            containerColor = colors.surface,
+          SwissFloatingCapsuleDock(
+            activeTab = activeTab,
+            hasAvailableUpdate = availableUpdate != null,
+            onSelectTab = { tab ->
+              showSavedChannels = false
+              viewModel.selectTab(tab)
+            },
             modifier = Modifier.onGloballyPositioned { bottomNavBounds = it.boundsInRoot() },
-          ) {
-            val navItems =
-              listOf(
-                Triple(MainTab.SCAN, R.string.nav_scan, Icons.Rounded.Search),
-                Triple(MainTab.DOWNLOADS, R.string.nav_downloads, Icons.Rounded.Download),
-                Triple(MainTab.LIBRARY, R.string.nav_library, Icons.Rounded.VideoLibrary),
-                Triple(MainTab.CHANNELS, R.string.nav_channels, Icons.Rounded.Bookmark),
-              )
-            navItems.forEach { (tab, labelRes, icon) ->
-              val selected = activeTab == tab
-              NavigationBarItem(
-                selected = selected,
-                onClick = { viewModel.selectTab(tab) },
-                icon = {
-                  if (tab == MainTab.DOWNLOADS && activeQueueCount > 0) {
-                    BadgedBox(badge = { Badge { Text("$activeQueueCount") } }) {
-                      Icon(icon, contentDescription = stringResource(labelRes))
-                    }
-                  } else if (tab == MainTab.CHANNELS && availableUpdate != null) {
-                    BadgedBox(badge = { Badge() }) {
-                      Icon(icon, contentDescription = stringResource(labelRes))
-                    }
-                  } else {
-                    Icon(icon, contentDescription = stringResource(labelRes))
-                  }
-                },
-                label = { Text(stringResource(labelRes), maxLines = 1) },
-                colors =
-                  NavigationBarItemDefaults.colors(
-                    selectedIconColor = colors.primaryGlow,
-                    selectedTextColor = colors.primaryGlow,
-                    indicatorColor = colors.primary.copy(alpha = 0.18f),
-                    unselectedIconColor = colors.textMuted,
-                    unselectedTextColor = colors.textMuted,
-                  ),
-                modifier = Modifier.testTag("nav_tab_${tab.route}"),
-              )
-            }
-          }
+          )
         }
       },
     ) { innerPadding ->
@@ -303,6 +295,7 @@ private fun NexoRootContent(viewModel: NexoViewModel) {
               viewMode = prefs.viewLayoutMode,
               downloadedIds = downloadedMediaKeys,
               isChannelSaved = currentChannelSaved,
+              activeQueueCount = activeQueueCount,
               defaultQualityPreset = prefs.qualityPreset,
               clipboardSuggestion = clipboardSuggestion,
               onAcceptClipboard = { viewModel.acceptClipboardSuggestion(autoScan = true) },
@@ -347,48 +340,8 @@ private fun NexoRootContent(viewModel: NexoViewModel) {
                 requestNotifIfNeeded()
                 viewModel.enqueueSelectedVideos()
               },
-              onOpenSettings = { showSettingsSheet = true },
+              onOpenDownloads = viewModel::openDownloadsScreen,
               onReportSearchBounds = { searchBounds = it },
-            )
-          }
-
-          MainTab.DOWNLOADS -> {
-            DownloadsScreen(
-              tasks = tasks,
-              activeFilter = downloadFilter,
-              sortOrder = downloadSortOrder,
-              onSelectFilter = viewModel::setDownloadFilter,
-              onSelectSortOrder = viewModel::setDownloadSortOrder,
-              onPauseAll = viewModel::pauseAllDownloads,
-              onResumeAll = {
-                requestNotifIfNeeded()
-                viewModel.resumeAllDownloads()
-              },
-              onRetryFailed = {
-                requestNotifIfNeeded()
-                viewModel.retryAllFailed()
-              },
-              onClearDone = viewModel::clearCompletedTasks,
-              onClearFailed = viewModel::clearFailedTasks,
-              onPauseTask = viewModel::pauseTask,
-              onResumeOrRetryTask = { id ->
-                requestNotifIfNeeded()
-                viewModel.resumeOrRetryTask(id)
-              },
-              onDeleteTask = viewModel::deleteTask,
-              onMoveToTop = viewModel::moveTaskToTop,
-              onReorderQueued = viewModel::reorderQueuedTasks,
-              onOpenCompleted = { task ->
-                val matchIdx =
-                  downloadedMedia.indexOfFirst {
-                    it.platformId == task.platformId && it.externalId == task.externalId
-                  }
-                if (matchIdx >= 0) {
-                  playerPlaylist = downloadedMedia to matchIdx
-                } else {
-                  viewModel.showToast(context.getString(R.string.dl_media_not_found))
-                }
-              },
             )
           }
 
@@ -402,35 +355,124 @@ private fun NexoRootContent(viewModel: NexoViewModel) {
             )
           }
 
-          MainTab.CHANNELS -> {
+          MainTab.SETTINGS -> {
             val syncStartedMsg = stringResource(R.string.ch_sync_triggered)
-            ChannelsScreen(
+            SettingsScreen(
+              prefs = prefs,
               channels = savedChannels,
-              autoSyncFrequency = prefs.autoSyncFrequency,
-              lastBackgroundSyncAt = prefs.lastBackgroundSyncAt,
-              onSyncAllNow = {
+              onOpenSavedChannels = { showSavedChannels = true },
+              onSyncAllChannelsNow = {
                 requestNotifIfNeeded()
                 viewModel.syncAllChannelsNow(syncStartedMsg)
               },
-              onCheckNew = { ch ->
-                requestNotifIfNeeded()
-                viewModel.checkNewForChannel(ch)
+              onConcurrentChange = viewModel::setConcurrentDownloads,
+              onDelayChange = viewModel::setScanDelayMs,
+              onQualityPresetChange = viewModel::setQualityPreset,
+              onSaveMp3Change = viewModel::setSaveAudioMp3,
+              onSkipDuplicatesChange = viewModel::setSkipDuplicates,
+              onPickDownloadFolder = { folderPickerLauncher.launch(null) },
+              onResetDownloadFolder = viewModel::resetCustomDownloadFolder,
+              onFolderOrgChange = viewModel::setFolderOrganization,
+              onAutoSyncFrequencyChange = viewModel::setAutoSyncFrequency,
+              onAutoSyncWifiOnlyChange = viewModel::setAutoSyncWifiOnly,
+              onThemeModeChange = viewModel::setThemeMode,
+              onLanguageChange = viewModel::setLanguage,
+              onAutoCheckUpdatesChange = { enabled ->
+                if (enabled) requestNotifIfNeeded()
+                viewModel.setAutoCheckUpdates(enabled)
               },
-              onEditRules = { editingChannelRules = it },
-              onDeleteChannel = viewModel::deleteChannel,
-              onOpenSettings = { showSettingsSheet = true },
-              onReplayOnboarding = viewModel::replayTutorial,
-              availableUpdate = availableUpdate,
-              isCheckingUpdate = isCheckingUpdate,
-              updateCheckStatus = updateCheckStatus,
               onCheckUpdatesNow = { viewModel.checkForUpdates(isManual = true) },
+              isCheckingUpdate = isCheckingUpdate,
+              availableUpdate = availableUpdate,
+              updateCheckStatus = updateCheckStatus,
               onOpenUpdateDialog = viewModel::openUpdateDialog,
               onOpenReleasesPage = {
                 GitHubUpdateChecker.openBrowser(context, GitHubUpdateChecker.RELEASES_URL)
               },
+              onReplayOnboarding = viewModel::replayTutorial,
             )
           }
         }
+      }
+    }
+
+    if (showSavedChannels) {
+      val syncStartedMsg = stringResource(R.string.ch_sync_triggered)
+      Box(
+        modifier =
+          Modifier
+            .fillMaxSize()
+            .background(colors.background)
+            .statusBarsPadding()
+            .navigationBarsPadding(),
+      ) {
+        SavedChannelsScreen(
+          channels = savedChannels,
+          autoSyncFrequency = prefs.autoSyncFrequency,
+          lastBackgroundSyncAt = prefs.lastBackgroundSyncAt,
+          onSyncAllNow = {
+            requestNotifIfNeeded()
+            viewModel.syncAllChannelsNow(syncStartedMsg)
+          },
+          onCheckNew = { ch ->
+            showSavedChannels = false
+            requestNotifIfNeeded()
+            viewModel.checkNewForChannel(ch)
+          },
+          onEditRules = { editingChannelRules = it },
+          onDeleteChannel = viewModel::deleteChannel,
+          onBack = { showSavedChannels = false },
+        )
+      }
+    }
+
+    if (showDownloadsScreen) {
+      Box(
+        modifier =
+          Modifier
+            .fillMaxSize()
+            .background(colors.background)
+            .statusBarsPadding()
+            .navigationBarsPadding(),
+      ) {
+        DownloadsScreen(
+          tasks = tasks,
+          activeFilter = downloadFilter,
+          sortOrder = downloadSortOrder,
+          onSelectFilter = viewModel::setDownloadFilter,
+          onSelectSortOrder = viewModel::setDownloadSortOrder,
+          onPauseAll = viewModel::pauseAllDownloads,
+          onResumeAll = {
+            requestNotifIfNeeded()
+            viewModel.resumeAllDownloads()
+          },
+          onRetryFailed = {
+            requestNotifIfNeeded()
+            viewModel.retryAllFailed()
+          },
+          onClearDone = viewModel::clearCompletedTasks,
+          onClearFailed = viewModel::clearFailedTasks,
+          onPauseTask = viewModel::pauseTask,
+          onResumeOrRetryTask = { id ->
+            requestNotifIfNeeded()
+            viewModel.resumeOrRetryTask(id)
+          },
+          onDeleteTask = viewModel::deleteTask,
+          onMoveToTop = viewModel::moveTaskToTop,
+          onReorderQueued = viewModel::reorderQueuedTasks,
+          onOpenCompleted = { task ->
+            val matchIdx =
+              downloadedMedia.indexOfFirst {
+                it.platformId == task.platformId && it.externalId == task.externalId
+              }
+            if (matchIdx >= 0) {
+              playerPlaylist = downloadedMedia to matchIdx
+            } else {
+              viewModel.showToast(context.getString(R.string.dl_media_not_found))
+            }
+          },
+          onBack = viewModel::closeDownloadsScreen,
+        )
       }
     }
 
@@ -461,35 +503,6 @@ private fun NexoRootContent(viewModel: NexoViewModel) {
         onClear = viewModel::clearLogs,
         onCopyAll = { msg -> viewModel.showToast(msg) },
         exportText = viewModel::exportLogs,
-      )
-    }
-
-    if (showSettingsSheet) {
-      AdvancedSettingsSheet(
-        prefs = prefs,
-        onDismiss = { showSettingsSheet = false },
-        onConcurrentChange = viewModel::setConcurrentDownloads,
-        onDelayChange = viewModel::setScanDelayMs,
-        onPreferHdChange = viewModel::setPreferHd,
-        onQualityPresetChange = viewModel::setQualityPreset,
-        onSaveMp3Change = viewModel::setSaveAudioMp3,
-        onFolderOrgChange = viewModel::setFolderOrganization,
-        onLanguageChange = viewModel::setLanguage,
-        onAutoSyncFrequencyChange = viewModel::setAutoSyncFrequency,
-        onAutoSyncWifiOnlyChange = viewModel::setAutoSyncWifiOnly,
-        onThemeModeChange = viewModel::setThemeMode,
-        onSkipDuplicatesChange = viewModel::setSkipDuplicates,
-        onAutoCheckUpdatesChange = { enabled ->
-          if (enabled) requestNotifIfNeeded()
-          viewModel.setAutoCheckUpdates(enabled)
-        },
-        onCheckUpdatesNow = { viewModel.checkForUpdates(isManual = true) },
-        isCheckingUpdate = isCheckingUpdate,
-        availableUpdate = availableUpdate,
-        updateCheckStatus = updateCheckStatus,
-        onOpenUpdateDialog = viewModel::openUpdateDialog,
-        onPickDownloadFolder = { folderPickerLauncher.launch(null) },
-        onResetDownloadFolder = viewModel::resetCustomDownloadFolder,
       )
     }
 
@@ -575,18 +588,106 @@ private fun NexoRootContent(viewModel: NexoViewModel) {
         searchBoxBounds = searchBounds,
         bottomNavBounds = bottomNavBounds,
         onStepChanged = { step ->
+          showSavedChannels = false
           when (step) {
-            0 -> viewModel.selectTab(MainTab.SCAN)
-            1 -> viewModel.selectTab(MainTab.DOWNLOADS)
+            0, 1 -> viewModel.selectTab(MainTab.SCAN)
             2 -> viewModel.selectTab(MainTab.LIBRARY)
-            3 -> viewModel.selectTab(MainTab.CHANNELS)
+            3 -> viewModel.selectTab(MainTab.SETTINGS)
           }
         },
         onFinish = {
+          showSavedChannels = false
           viewModel.selectTab(MainTab.SCAN)
           viewModel.completeDiscovery()
         },
       )
+    }
+  }
+}
+
+@Composable
+private fun SwissFloatingCapsuleDock(
+  activeTab: MainTab,
+  hasAvailableUpdate: Boolean,
+  onSelectTab: (MainTab) -> Unit,
+  modifier: Modifier = Modifier,
+) {
+  val colors = NexoTheme.colors
+  val navItems =
+    listOf(
+      Triple(MainTab.SCAN, R.string.nav_scan, Icons.Rounded.Search),
+      Triple(MainTab.LIBRARY, R.string.nav_library, Icons.Rounded.VideoLibrary),
+      Triple(MainTab.SETTINGS, R.string.nav_settings, Icons.Rounded.Settings),
+    )
+
+  Surface(
+    shape = RoundedCornerShape(999.dp),
+    color = colors.surfaceElevated,
+    border = BorderStroke(1.dp, colors.borderSubtle),
+    shadowElevation = 6.dp,
+    modifier = modifier.fillMaxWidth(),
+  ) {
+    Row(
+      modifier = Modifier.fillMaxWidth().padding(5.dp),
+      horizontalArrangement = Arrangement.spacedBy(4.dp),
+      verticalAlignment = Alignment.CenterVertically,
+    ) {
+      navItems.forEach { (tab, labelRes, icon) ->
+        val selected = activeTab == tab
+        val pillColor by
+          animateColorAsState(
+            targetValue = if (selected) colors.primary else Color.Transparent,
+            label = "capsule_pill_${tab.route}",
+          )
+        val contentColor by
+          animateColorAsState(
+            targetValue = if (selected) colors.onPrimary else colors.textMuted,
+            label = "capsule_content_${tab.route}",
+          )
+
+        Surface(
+          onClick = { onSelectTab(tab) },
+          shape = RoundedCornerShape(999.dp),
+          color = pillColor,
+          modifier =
+            Modifier
+              .weight(1f)
+              .minimumInteractiveComponentSize()
+              .testTag("nav_tab_${tab.route}"),
+        ) {
+          Row(
+            modifier = Modifier.padding(horizontal = 10.dp, vertical = 12.dp),
+            horizontalArrangement = Arrangement.spacedBy(6.dp, Alignment.CenterHorizontally),
+            verticalAlignment = Alignment.CenterVertically,
+          ) {
+            Box {
+              Icon(
+                imageVector = icon,
+                contentDescription = stringResource(labelRes),
+                tint = contentColor,
+                modifier = Modifier.size(18.dp),
+              )
+              if (tab == MainTab.SETTINGS && hasAvailableUpdate) {
+                Box(
+                  modifier =
+                    Modifier
+                      .align(Alignment.TopEnd)
+                      .size(7.dp)
+                      .background(if (selected) Color.White else colors.primary, CircleShape)
+                )
+              }
+            }
+            Text(
+              text = stringResource(labelRes),
+              style = MaterialTheme.typography.labelMedium,
+              fontWeight = if (selected) FontWeight.Bold else FontWeight.Medium,
+              color = contentColor,
+              maxLines = 1,
+              overflow = TextOverflow.Ellipsis,
+            )
+          }
+        }
+      }
     }
   }
 }

@@ -111,7 +111,7 @@ fun StorageManagerScreen(
         ) {
           item(key = "overview") {
             Surface(
-              shape = RoundedCornerShape(18.dp),
+              shape = RoundedCornerShape(10.dp),
               color = colors.surface,
               border = BorderStroke(1.dp, colors.borderSubtle),
             ) {
@@ -147,7 +147,7 @@ fun StorageManagerScreen(
           if (overview.duplicateIds.isNotEmpty()) {
             item(key = "duplicates") {
               Surface(
-                shape = RoundedCornerShape(16.dp),
+                shape = RoundedCornerShape(10.dp),
                 color = colors.warningAmber.copy(alpha = 0.12f),
                 border = BorderStroke(1.dp, colors.warningAmber.copy(alpha = 0.6f)),
               ) {
@@ -195,7 +195,7 @@ fun StorageManagerScreen(
                 onClick = {
                   channelFilter = if (channelFilter == stat.channelHandle) null else stat.channelHandle
                 },
-                shape = RoundedCornerShape(14.dp),
+                shape = RoundedCornerShape(8.dp),
                 color = if (channelFilter == stat.channelHandle) colors.surfaceElevated else colors.surface,
                 border = BorderStroke(1.dp, if (channelFilter == stat.channelHandle) colors.primary else colors.borderSubtle),
               ) {
@@ -221,7 +221,7 @@ fun StorageManagerScreen(
               modifier = Modifier.fillMaxWidth().clickable {
                 selectedIds = if (checked) selectedIds - item.id else selectedIds + item.id
               },
-              shape = RoundedCornerShape(14.dp),
+              shape = RoundedCornerShape(8.dp),
               color = colors.surface,
               border = BorderStroke(1.dp, if (checked) colors.errorCoral else colors.borderSubtle),
             ) {
@@ -234,7 +234,7 @@ fun StorageManagerScreen(
                   localUri = item.localUri,
                   mediaType = item.mediaType,
                   contentDescription = item.title,
-                  modifier = Modifier.size(48.dp).clip(RoundedCornerShape(10.dp)),
+                  modifier = Modifier.size(48.dp).clip(RoundedCornerShape(6.dp)),
                 )
                 Column(modifier = Modifier.weight(1f)) {
                   Text(item.title, style = MaterialTheme.typography.bodyMedium, color = colors.textPrimary, maxLines = 1, overflow = TextOverflow.Ellipsis)
@@ -263,8 +263,8 @@ fun StorageManagerScreen(
         Button(
           onClick = { showConfirmDelete = true },
           colors = ButtonDefaults.buttonColors(containerColor = colors.errorCoral),
-          shape = RoundedCornerShape(16.dp),
-          modifier = Modifier.fillMaxWidth().height(52.dp).testTag("storage_delete_batch_btn"),
+          shape = RoundedCornerShape(8.dp),
+          modifier = Modifier.fillMaxWidth().height(50.dp).testTag("storage_delete_batch_btn"),
         ) {
           Icon(Icons.Rounded.Delete, contentDescription = null)
           Spacer(Modifier.width(8.dp))

@@ -2,6 +2,12 @@
 
 Official production releases. Beta releases are tracked separately in `CHANGELOG-BETA.md`.
 
+## [1.0.14] (versionCode 16) - 2026-12-06
+- **Channel:** `stable` | **Tag:** `v1.0.14` | **Status:** `draft`
+- Complete Editorial Swiss Monochrome UI redesign with Obsidian Graphite / Archival Paper themes, Signal Orange accents, hairline dividers, and Space Grotesk + Inter + tabular JetBrains Mono typography
+- Restructured navigation into a 3-tab floating capsule dock (Scan, Library, Settings), relocating Saved Channels inside Settings and placing a live-badged Download queue button in the Scan top bar
+- Unified Scan command input box with inline platform and 30/All selectors, compact 9:16 editorial grid, high-density Downloads ledger rows with 2dp progress bars, and 3-column architectural Library grid
+
 ## [1.0.13] (versionCode 15) - 2026-12-06
 - **Channel:** `stable` | **Tag:** `v1.0.13` | **Status:** `draft`
 - Upgraded in-app video player to Jetpack Media3 ExoPlayer with automatic decoder fallback and unsupported capability detection for high-profile 4K 60fps HDR streams

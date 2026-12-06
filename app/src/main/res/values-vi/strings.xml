@@ -7,6 +7,7 @@
     <string name="nav_downloads">Đang tải</string>
     <string name="nav_library">Thư viện</string>
     <string name="nav_channels">Kênh</string>
+    <string name="nav_settings">Cài đặt</string>
 
     <!-- Common -->
     <string name="action_cancel">Hủy</string>
@@ -34,6 +35,9 @@
     <string name="scan_start">Quét</string>
     <string name="scan_mode_latest_30">30 mới nhất</string>
     <string name="scan_mode_all">Toàn bộ kênh</string>
+    <string name="scan_mode_short_30">30</string>
+    <string name="scan_mode_short_all">TẤT CẢ</string>
+    <string name="scan_open_downloads">Hàng đợi tải</string>
     <string name="scan_save_channel">Lưu kênh</string>
     <string name="scan_channel_saved">Đã lưu</string>
     <string name="scan_channel_rules">Quy tắc</string>
@@ -154,6 +158,8 @@
 
     <string name="settings_title">Cài đặt nâng cao</string>
     <string name="settings_subtitle">Luồng tải, phân loại thư mục &amp; ngôn ngữ</string>
+    <string name="settings_saved_channels_title">Kênh đã lưu</string>
+    <string name="settings_saved_channels_desc">%1$d kênh bật tự tải • Quản lý &amp; quét</string>
     <string name="settings_concurrent">Số luồng tải song song</string>
     <string name="settings_delay">Thời gian nghỉ giữa các trang</string>
     <string name="settings_folder_org">Tự phân loại thư mục</string>
@@ -208,12 +214,12 @@
     <string name="onb_start_tour">Bắt đầu khám phá tính năng</string>
     <string name="disc_step_1_title">1. Dán link &amp; Chọn chế độ quét</string>
     <string name="disc_step_1_desc">Dán \@username hoặc link tại đây, chọn quét 30 mới nhất hay toàn bộ kênh và xem video đổ về trực tiếp.</string>
-    <string name="disc_step_2_title">2. Không gian 4 Tab chuyên biệt</string>
-    <string name="disc_step_2_desc">Chuyển nhanh giữa Quét, Đang tải (kéo thả xếp ưu tiên), Thư viện và Kênh đã lưu.</string>
+    <string name="disc_step_2_title">2. Thanh Capsule 3 Tab &amp; Hàng Đợi</string>
+    <string name="disc_step_2_desc">Chuyển nhanh giữa Quét, Thư viện và Cài đặt ở thanh dưới — chạm nút tải góc trên phải tại tab Quét để mở Trung tâm tải xuống.</string>
     <string name="disc_step_3_title">3. Thanh Trạng Thái &amp; Bảng Log</string>
     <string name="disc_step_3_desc">Mọi tiến trình quét/tải hiển thị ngay ở đáy màn hình — chạm vào bất cứ lúc nào để soi nhật ký chi tiết.</string>
-    <string name="disc_step_4_title">4. Quy tắc kênh, Dung lượng &amp; Đa ngôn ngữ</string>
-    <string name="disc_step_4_desc">Thiết lập quy tắc lọc cho từng kênh, đổi ngôn ngữ Anh/Việt/Indonesia và xem thông tin tác giả tại tab Kênh.</string>
+    <string name="disc_step_4_title">4. Kênh Đã Lưu, Quy Tắc &amp; Cài Đặt</string>
+    <string name="disc_step_4_desc">Mở Kênh đã lưu ngay trong Cài đặt để đặt quy tắc từng kênh, chọn thư mục lưu, đổi ngôn ngữ và kiểm tra bản mới.</string>
     <string name="disc_finish">Bắt đầu sử dụng NexoDL</string>
 
     <!-- GitHub Auto-Update & Notifications -->

@@ -96,24 +96,25 @@ fun LiveActivityDock(
       modifier =
         Modifier
           .fillMaxWidth()
-          .padding(horizontal = NexoSpacing.sm, vertical = NexoSpacing.xxs)
+          .padding(horizontal = NexoSpacing.md, vertical = 4.dp)
           .semantics { liveRegion = LiveRegionMode.Polite }
           .clickable(onClick = onOpenLog)
           .testTag("live_activity_dock"),
-      shape = RoundedCornerShape(16.dp),
+      shape = RoundedCornerShape(10.dp),
       color = colors.surfaceElevated,
-      border = BorderStroke(1.dp, accent.copy(alpha = 0.65f)),
+      border = BorderStroke(1.dp, accent.copy(alpha = 0.55f)),
     ) {
-      Column(modifier = Modifier.padding(horizontal = NexoSpacing.sm, vertical = NexoSpacing.xs)) {
+      Column {
         Row(
+          modifier = Modifier.padding(horizontal = 12.dp, vertical = 8.dp),
           verticalAlignment = Alignment.CenterVertically,
-          horizontalArrangement = Arrangement.spacedBy(NexoSpacing.xs),
+          horizontalArrangement = Arrangement.spacedBy(8.dp),
         ) {
           Icon(
             imageVector = leadingIcon,
             contentDescription = null,
             tint = accent,
-            modifier = Modifier.size(20.dp),
+            modifier = Modifier.size(18.dp),
           )
           Column(modifier = Modifier.weight(1f)) {
             Text(
@@ -136,40 +137,41 @@ fun LiveActivityDock(
           if (banner.canStop) {
             IconButton(
               onClick = onStop,
-              modifier = Modifier.minimumInteractiveComponentSize().testTag("live_dock_stop"),
+              modifier = Modifier.minimumInteractiveComponentSize().size(36.dp).testTag("live_dock_stop"),
             ) {
               Icon(
                 imageVector = Icons.Rounded.Stop,
                 contentDescription = stringResource(R.string.action_stop),
                 tint = colors.errorCoral,
+                modifier = Modifier.size(18.dp),
               )
             }
           }
           if (banner.canRetry) {
             IconButton(
               onClick = onRetry,
-              modifier = Modifier.minimumInteractiveComponentSize().testTag("live_dock_retry"),
+              modifier = Modifier.minimumInteractiveComponentSize().size(36.dp).testTag("live_dock_retry"),
             ) {
               Icon(
                 imageVector = Icons.Rounded.Refresh,
                 contentDescription = stringResource(R.string.action_retry),
-                tint = colors.infoCyan,
+                tint = accent,
+                modifier = Modifier.size(18.dp),
               )
             }
           }
         }
-        Spacer(Modifier.height(6.dp))
         if (banner.progressFraction != null) {
           LinearProgressIndicator(
             progress = { banner.progressFraction.coerceIn(0f, 1f) },
-            modifier = Modifier.fillMaxWidth().height(4.dp),
+            modifier = Modifier.fillMaxWidth().height(2.dp),
             color = accent,
             trackColor = colors.surfaceVariant,
           )
         } else if (banner.mode == LiveActivityMode.SCANNING) {
           LinearProgressIndicator(
-            modifier = Modifier.fillMaxWidth().height(4.dp),
-            color = colors.infoCyan,
+            modifier = Modifier.fillMaxWidth().height(2.dp),
+            color = accent,
             trackColor = colors.surfaceVariant,
           )
         }

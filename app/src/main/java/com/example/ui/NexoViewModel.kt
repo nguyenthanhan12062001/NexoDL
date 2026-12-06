@@ -62,9 +62,8 @@ import kotlinx.coroutines.withContext
 
 enum class MainTab(val route: String) {
   SCAN("scan"),
-  DOWNLOADS("downloads"),
   LIBRARY("library"),
-  CHANNELS("channels"),
+  SETTINGS("settings"),
 }
 
 enum class DownloadFilter {
@@ -131,6 +130,9 @@ class NexoViewModel(
 
   private val _activeTab = MutableStateFlow(MainTab.SCAN)
   val activeTab: StateFlow<MainTab> = _activeTab.asStateFlow()
+
+  private val _showDownloadsScreen = MutableStateFlow(false)
+  val showDownloadsScreen: StateFlow<Boolean> = _showDownloadsScreen.asStateFlow()
 
   private val _downloadFilter = MutableStateFlow(DownloadFilter.ALL)
   val downloadFilter: StateFlow<DownloadFilter> = _downloadFilter.asStateFlow()
@@ -244,7 +246,16 @@ class NexoViewModel(
   private var scanJob: Job? = null
 
   fun selectTab(tab: MainTab) {
+    _showDownloadsScreen.value = false
     _activeTab.value = tab
+  }
+
+  fun openDownloadsScreen() {
+    _showDownloadsScreen.value = true
+  }
+
+  fun closeDownloadsScreen() {
+    _showDownloadsScreen.value = false
   }
 
   fun selectPlatform(platform: PlatformType) {
@@ -823,7 +834,7 @@ class NexoViewModel(
           selectedQualityByPostId = state.selectedQualityByPostId - post.externalId,
         )
       }
-      _activeTab.value = MainTab.DOWNLOADS
+      _showDownloadsScreen.value = true
     }
   }
 
@@ -869,7 +880,7 @@ class NexoViewModel(
       if (candidatePosts.isEmpty()) {
         liveBus.log(LogLevel.WARNING, "All selected videos were skipped (already downloaded or queued)")
         _scannerState.update { it.copy(selectedIds = emptySet()) }
-        _activeTab.value = MainTab.DOWNLOADS
+        _showDownloadsScreen.value = true
         return@launch
       }
 
@@ -892,12 +903,13 @@ class NexoViewModel(
           selectedQualityByPostId = it.selectedQualityByPostId - candidatePosts.map { p -> p.externalId }.toSet(),
         )
       }
-      _activeTab.value = MainTab.DOWNLOADS
+      _showDownloadsScreen.value = true
     }
   }
 
   fun checkNewForChannel(channel: SavedChannelEntity) {
     val platform = PlatformType.fromId(channel.platformId)
+    _showDownloadsScreen.value = false
     _activeTab.value = MainTab.SCAN
     _scannerState.update { it.copy(selectedPlatform = platform, errorMessage = null) }
     val targetInput =

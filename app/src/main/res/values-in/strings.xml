@@ -7,6 +7,7 @@
     <string name="nav_downloads">Unduhan</string>
     <string name="nav_library">Pustaka</string>
     <string name="nav_channels">Saluran</string>
+    <string name="nav_settings">Pengaturan</string>
 
     <!-- Common -->
     <string name="action_cancel">Batal</string>
@@ -34,6 +35,9 @@
     <string name="scan_start">Pindai</string>
     <string name="scan_mode_latest_30">30 Terbaru</string>
     <string name="scan_mode_all">Semua Profil</string>
+    <string name="scan_mode_short_30">30</string>
+    <string name="scan_mode_short_all">SEMUA</string>
+    <string name="scan_open_downloads">Antrean unduhan</string>
     <string name="scan_save_channel">Simpan Saluran</string>
     <string name="scan_channel_saved">Tersimpan</string>
     <string name="scan_channel_rules">Aturan</string>
@@ -154,6 +158,8 @@
 
     <string name="settings_title">Pengaturan Lanjutan</string>
     <string name="settings_subtitle">Konkurensi, tata letak folder &amp; bahasa</string>
+    <string name="settings_saved_channels_title">Saluran Tersimpan</string>
+    <string name="settings_saved_channels_desc">%1$d sinkronisasi aktif • Kelola &amp; pindai</string>
     <string name="settings_concurrent">Unduhan Bersamaan</string>
     <string name="settings_delay">Jeda Pindai Halaman</string>
     <string name="settings_folder_org">Pengaturan Folder</string>
@@ -208,12 +214,12 @@
     <string name="onb_start_tour">Mulai Tur Interaktif</string>
     <string name="disc_step_1_title">1. Tempel Tautan &amp; Pilih Mode</string>
     <string name="disc_step_1_desc">Tempel \@username atau tautan di sini, pilih 30 Terbaru atau Semua Profil, dan lihat hasil mengalir langsung.</string>
-    <string name="disc_step_2_title">2. Ruang Kerja 4 Tab Modular</string>
-    <string name="disc_step_2_desc">Beralih mulus antara Pindai, Pusat Unduhan (seret untuk prioritas), Pustaka Media, dan Saluran Tersimpan.</string>
+    <string name="disc_step_2_title">2. Kapsul 3 Tab &amp; Antrean</string>
+    <string name="disc_step_2_desc">Beralih antara Pindai, Pustaka, dan Pengaturan di dok kapsul bawah—ketuk ikon unduh di kanan atas Pindai untuk membuka antrean.</string>
     <string name="disc_step_3_title">3. Dok Aktivitas &amp; Konsol Langsung</string>
     <string name="disc_step_3_desc">Saat NexoDL memindai atau mengunduh, progres tampil di bawah—ketuk kapan saja untuk melihat log lengkap.</string>
-    <string name="disc_step_4_title">4. Aturan, Penyimpanan &amp; Multibahasa</string>
-    <string name="disc_step_4_desc">Atur aturan unduh per saluran, ganti bahasa Inggris/Vietnam/Indonesia, dan cek statistik penyimpanan.</string>
+    <string name="disc_step_4_title">4. Saluran Tersimpan &amp; Pengaturan</string>
+    <string name="disc_step_4_desc">Buka Saluran Tersimpan di dalam Pengaturan untuk mengatur aturan unduhan, folder simpan, bahasa, dan pembaruan.</string>
     <string name="disc_finish">Mulai Gunakan NexoDL</string>
 
     <!-- GitHub Auto-Update & Notifications -->

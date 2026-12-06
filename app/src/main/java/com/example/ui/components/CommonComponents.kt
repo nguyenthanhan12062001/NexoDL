@@ -351,7 +351,7 @@ fun NexoEmptyState(
   val colors = NexoTheme.colors
   Surface(
     modifier = modifier.fillMaxWidth(),
-    shape = RoundedCornerShape(24.dp),
+    shape = RoundedCornerShape(10.dp),
     color = colors.surface,
     border = BorderStroke(1.dp, colors.borderSubtle),
   ) {
@@ -361,15 +361,15 @@ fun NexoEmptyState(
       verticalArrangement = Arrangement.Center,
     ) {
       Surface(
-        shape = RoundedCornerShape(18.dp),
-        color = colors.primary.copy(alpha = 0.16f),
-        border = BorderStroke(1.dp, colors.primary.copy(alpha = 0.35f)),
+        shape = RoundedCornerShape(8.dp),
+        color = colors.surfaceElevated,
+        border = BorderStroke(1.dp, colors.borderSubtle),
       ) {
         Icon(
           imageVector = icon,
           contentDescription = null,
-          tint = colors.primaryGlow,
-          modifier = Modifier.padding(16.dp).size(32.dp),
+          tint = colors.primary,
+          modifier = Modifier.padding(14.dp).size(26.dp),
         )
       }
       Spacer(Modifier.height(NexoSpacing.md))
@@ -400,21 +400,21 @@ fun StatusPillBadge(
 ) {
   Surface(
     modifier = modifier,
-    shape = RoundedCornerShape(999.dp),
-    color = tint.copy(alpha = 0.15f),
-    border = BorderStroke(1.dp, tint.copy(alpha = 0.4f)),
+    shape = RoundedCornerShape(4.dp),
+    color = tint.copy(alpha = 0.12f),
+    border = BorderStroke(1.dp, tint.copy(alpha = 0.42f)),
   ) {
     Row(
-      modifier = Modifier.padding(horizontal = 10.dp, vertical = 4.dp),
+      modifier = Modifier.padding(horizontal = 6.dp, vertical = 2.dp),
       verticalAlignment = Alignment.CenterVertically,
-      horizontalArrangement = Arrangement.spacedBy(5.dp),
+      horizontalArrangement = Arrangement.spacedBy(4.dp),
     ) {
       if (icon != null) {
         Icon(
           imageVector = icon,
           contentDescription = null,
           tint = tint,
-          modifier = Modifier.size(13.dp),
+          modifier = Modifier.size(12.dp),
         )
       }
       Text(
@@ -433,33 +433,37 @@ fun NexoScreenHeader(
   subtitle: String,
   icon: ImageVector,
   modifier: Modifier = Modifier,
+  eyebrow: String? = null,
   trailingContent: (@Composable () -> Unit)? = null,
 ) {
   val colors = NexoTheme.colors
-  Row(
-    modifier = modifier.fillMaxWidth().padding(top = NexoSpacing.md, bottom = NexoSpacing.md),
-    verticalAlignment = Alignment.CenterVertically,
-    horizontalArrangement = Arrangement.SpaceBetween,
-  ) {
+  Column(modifier = modifier.fillMaxWidth().padding(top = NexoSpacing.sm, bottom = NexoSpacing.sm)) {
     Row(
-      modifier = Modifier.weight(1f),
+      modifier = Modifier.fillMaxWidth(),
       verticalAlignment = Alignment.CenterVertically,
-      horizontalArrangement = Arrangement.spacedBy(14.dp),
+      horizontalArrangement = Arrangement.SpaceBetween,
     ) {
-      Surface(
-        shape = RoundedCornerShape(16.dp),
-        color = colors.primary.copy(alpha = 0.16f),
-        border = BorderStroke(1.dp, colors.primary.copy(alpha = 0.35f)),
-        modifier = Modifier.size(48.dp),
+      Column(
+        modifier = Modifier.weight(1f),
+        verticalArrangement = Arrangement.spacedBy(2.dp),
       ) {
-        Icon(
-          imageVector = icon,
-          contentDescription = null,
-          tint = colors.primaryGlow,
-          modifier = Modifier.padding(12.dp),
-        )
-      }
-      Column(verticalArrangement = Arrangement.spacedBy(2.dp)) {
+        if (!eyebrow.isNullOrBlank()) {
+          Row(
+            verticalAlignment = Alignment.CenterVertically,
+            horizontalArrangement = Arrangement.spacedBy(6.dp),
+          ) {
+            Box(
+              modifier = Modifier.size(6.dp).background(colors.primary, RoundedCornerShape(1.dp))
+            )
+            Text(
+              text = eyebrow.uppercase(),
+              style = MaterialTheme.typography.labelSmall,
+              color = colors.textMuted,
+              maxLines = 1,
+              overflow = TextOverflow.Ellipsis,
+            )
+          }
+        }
         Text(
           text = title,
           style = MaterialTheme.typography.headlineMedium,
@@ -468,18 +472,20 @@ fun NexoScreenHeader(
           maxLines = 1,
           overflow = TextOverflow.Ellipsis,
         )
-        Text(
-          text = subtitle,
-          style = MaterialTheme.typography.bodyMedium,
-          color = colors.textSecondary,
-          maxLines = 1,
-          overflow = TextOverflow.Ellipsis,
-        )
+        if (eyebrow.isNullOrBlank() && subtitle.isNotBlank()) {
+          Text(
+            text = subtitle,
+            style = MaterialTheme.typography.bodyMedium,
+            color = colors.textSecondary,
+            maxLines = 1,
+            overflow = TextOverflow.Ellipsis,
+          )
+        }
       }
-    }
-    if (trailingContent != null) {
-      Spacer(Modifier.width(8.dp))
-      trailingContent()
+      if (trailingContent != null) {
+        Spacer(Modifier.width(8.dp))
+        trailingContent()
+      }
     }
   }
 }

@@ -13,12 +13,13 @@ import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
+import androidx.compose.foundation.layout.navigationBarsPadding
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
+import androidx.compose.foundation.layout.statusBarsPadding
 import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.pager.HorizontalPager
 import androidx.compose.foundation.pager.rememberPagerState
-import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.rounded.AutoAwesome
@@ -47,6 +48,7 @@ import androidx.compose.ui.geometry.Size
 import androidx.compose.ui.graphics.BlendMode
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.CompositingStrategy
+import androidx.compose.ui.graphics.drawscope.Stroke
 import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.res.stringResource
@@ -58,7 +60,7 @@ import com.example.ui.theme.NexoTheme
 import kotlinx.coroutines.launch
 
 /**
- * Phase 1: First-launch welcome carousel introducing NexoDL overview.
+ * Phase 1: First-launch welcome carousel introducing NexoDL in Editorial Swiss Monochrome style.
  */
 @Composable
 fun FirstLaunchOnboardingOverlay(
@@ -78,14 +80,31 @@ fun FirstLaunchOnboardingOverlay(
 
   Surface(
     modifier = Modifier.fillMaxSize().testTag("onboarding_overlay"),
-    color = colors.background.copy(alpha = 0.96f),
+    color = colors.background,
   ) {
     Column(
-      modifier = Modifier.fillMaxSize().padding(NexoSpacing.xl),
+      modifier =
+        Modifier
+          .fillMaxSize()
+          .statusBarsPadding()
+          .navigationBarsPadding()
+          .padding(NexoSpacing.xl),
       horizontalAlignment = Alignment.CenterHorizontally,
       verticalArrangement = Arrangement.SpaceBetween,
     ) {
-      Row(modifier = Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.End) {
+      Row(
+        modifier = Modifier.fillMaxWidth(),
+        horizontalArrangement = Arrangement.SpaceBetween,
+        verticalAlignment = Alignment.CenterVertically,
+      ) {
+        Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(6.dp)) {
+          Box(modifier = Modifier.size(6.dp).background(colors.primary, RoundedCornerShape(1.dp)))
+          Text(
+            text = "0${pagerState.currentPage + 1} / 03",
+            style = MaterialTheme.typography.labelSmall,
+            color = colors.textMuted,
+          )
+        }
         TextButton(onClick = onSkipAll, modifier = Modifier.testTag("onboarding_skip_btn")) {
           Text(stringResource(R.string.action_skip), color = colors.textSecondary)
         }
@@ -94,20 +113,20 @@ fun FirstLaunchOnboardingOverlay(
       HorizontalPager(state = pagerState, modifier = Modifier.weight(1f)) { page ->
         val (icon, titleRes, descRes) = slides[page]
         Column(
-          modifier = Modifier.fillMaxSize().padding(horizontal = NexoSpacing.md),
+          modifier = Modifier.fillMaxSize().padding(horizontal = NexoSpacing.sm),
           horizontalAlignment = Alignment.CenterHorizontally,
           verticalArrangement = Arrangement.Center,
         ) {
           Surface(
-            shape = RoundedCornerShape(28.dp),
-            color = colors.primary.copy(alpha = 0.16f),
-            border = BorderStroke(1.dp, colors.primary.copy(alpha = 0.5f)),
+            shape = RoundedCornerShape(12.dp),
+            color = colors.surface,
+            border = BorderStroke(1.dp, colors.borderSubtle),
           ) {
             Icon(
               imageVector = icon,
               contentDescription = null,
-              tint = colors.primaryGlow,
-              modifier = Modifier.padding(28.dp).size(64.dp),
+              tint = colors.primary,
+              modifier = Modifier.padding(28.dp).size(56.dp),
             )
           }
           Spacer(Modifier.height(NexoSpacing.xl))
@@ -128,16 +147,16 @@ fun FirstLaunchOnboardingOverlay(
       }
 
       Column(horizontalAlignment = Alignment.CenterHorizontally) {
-        Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+        Row(horizontalArrangement = Arrangement.spacedBy(6.dp)) {
           repeat(3) { idx ->
             val active = pagerState.currentPage == idx
             Box(
               modifier =
                 Modifier
-                  .size(width = if (active) 24.dp else 8.dp, height = 8.dp)
+                  .size(width = if (active) 28.dp else 8.dp, height = 4.dp)
                   .background(
-                    color = if (active) colors.primary else colors.surfaceVariant,
-                    shape = CircleShape,
+                    color = if (active) colors.primary else colors.borderSubtle,
+                    shape = RoundedCornerShape(2.dp),
                   )
             )
           }
@@ -152,9 +171,9 @@ fun FirstLaunchOnboardingOverlay(
               onCompleteOverview()
             }
           },
-          shape = RoundedCornerShape(16.dp),
+          shape = RoundedCornerShape(8.dp),
           colors = ButtonDefaults.buttonColors(containerColor = colors.primary),
-          modifier = Modifier.fillMaxWidth().height(52.dp).testTag("onboarding_next_btn"),
+          modifier = Modifier.fillMaxWidth().height(50.dp).testTag("onboarding_next_btn"),
         ) {
           Text(
             text =
@@ -203,24 +222,24 @@ fun FeatureDiscoverySpotlight(
     Canvas(
       modifier = Modifier.fillMaxSize().graphicsLayer(compositingStrategy = CompositingStrategy.Offscreen)
     ) {
-      drawRect(Color.Black.copy(alpha = 0.74f))
+      drawRect(Color.Black.copy(alpha = 0.78f))
       if (targetBounds != null && !targetBounds.isEmpty) {
-        val pad = 10.dp.toPx()
+        val pad = 8.dp.toPx()
         val rectTopLeft = Offset((targetBounds.left - pad).coerceAtLeast(0f), (targetBounds.top - pad).coerceAtLeast(0f))
         val rectSize = Size(targetBounds.width + pad * 2, targetBounds.height + pad * 2)
         drawRoundRect(
           color = Color.Transparent,
           topLeft = rectTopLeft,
           size = rectSize,
-          cornerRadius = CornerRadius(18.dp.toPx(), 18.dp.toPx()),
+          cornerRadius = CornerRadius(12.dp.toPx(), 12.dp.toPx()),
           blendMode = BlendMode.Clear,
         )
         drawRoundRect(
-          color = colors.primaryGlow,
+          color = colors.primary,
           topLeft = rectTopLeft,
           size = rectSize,
-          cornerRadius = CornerRadius(18.dp.toPx(), 18.dp.toPx()),
-          style = androidx.compose.ui.graphics.drawscope.Stroke(width = 2.dp.toPx()),
+          cornerRadius = CornerRadius(12.dp.toPx(), 12.dp.toPx()),
+          style = Stroke(width = 1.5.dp.toPx()),
         )
       }
     }
@@ -230,9 +249,9 @@ fun FeatureDiscoverySpotlight(
       modifier =
         Modifier
           .align(if (placeNearTop) Alignment.Center else Alignment.BottomCenter)
-          .padding(horizontal = NexoSpacing.md, vertical = if (placeNearTop) 0.dp else 108.dp)
+          .padding(horizontal = NexoSpacing.md, vertical = if (placeNearTop) 0.dp else 112.dp)
           .fillMaxWidth(),
-      shape = RoundedCornerShape(20.dp),
+      shape = RoundedCornerShape(10.dp),
       color = colors.surfaceElevated,
       border = BorderStroke(1.dp, colors.primary),
     ) {
@@ -254,7 +273,11 @@ fun FeatureDiscoverySpotlight(
           horizontalArrangement = Arrangement.SpaceBetween,
           verticalAlignment = Alignment.CenterVertically,
         ) {
-          OutlinedButton(onClick = onFinish, modifier = Modifier.testTag("discovery_skip_btn")) {
+          OutlinedButton(
+            onClick = onFinish,
+            shape = RoundedCornerShape(8.dp),
+            modifier = Modifier.testTag("discovery_skip_btn"),
+          ) {
             Text(stringResource(R.string.action_skip))
           }
           Row(horizontalArrangement = Arrangement.spacedBy(8.dp), verticalAlignment = Alignment.CenterVertically) {
@@ -269,6 +292,8 @@ fun FeatureDiscoverySpotlight(
                   onFinish()
                 }
               },
+              shape = RoundedCornerShape(8.dp),
+              colors = ButtonDefaults.buttonColors(containerColor = colors.primary),
               modifier = Modifier.testTag("discovery_next_btn"),
             ) {
               Text(

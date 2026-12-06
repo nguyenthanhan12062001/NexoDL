@@ -5,12 +5,12 @@
   "activeChannel": "stable",
   "minimumSupportedVersionCode": 1,
   "stable": {
-    "versionName": "1.0.13",
-    "versionCode": 15,
-    "tag": "v1.0.13",
+    "versionName": "1.0.14",
+    "versionCode": 16,
+    "tag": "v1.0.14",
     "releaseDate": "2026-12-06",
     "status": "draft",
-    "releaseNotes": "Upgraded in-app player to Jetpack Media3 ExoPlayer with decoder fallback and pre-flight 4K HDR/60fps capability checks, added direct playback from Downloads, Library sorting, and WebView renderer priority optimization."
+    "releaseNotes": "Complete Editorial Swiss Monochrome UI overhaul featuring Signal Orange accents, Space Grotesk & JetBrains Mono typography, 3-tab floating capsule navigation, top-right download queue access in Scan, and inline Settings integrating Saved Channels."
   },
   "beta": {
     "versionName": "1.1.0-beta.1",
@@ -21,6 +21,19 @@
     "releaseNotes": "Beta channel baseline prepared for upcoming multi-platform extractor previews."
   },
   "versionHistory": [
+    {
+      "versionName": "1.0.14",
+      "versionCode": 16,
+      "channel": "stable",
+      "tag": "v1.0.14",
+      "releaseDate": "2026-12-06",
+      "status": "draft",
+      "releaseNotes": [
+        "Complete Editorial Swiss Monochrome UI redesign with Obsidian Graphite / Archival Paper themes, Signal Orange accents, hairline dividers, and Space Grotesk + Inter + tabular JetBrains Mono typography",
+        "Restructured navigation into a 3-tab floating capsule dock (Scan, Library, Settings), relocating Saved Channels inside Settings and placing a live-badged Download queue button in the Scan top bar",
+        "Unified Scan command input box with inline platform and 30/All selectors, compact 9:16 editorial grid, high-density Downloads ledger rows with 2dp progress bars, and 3-column architectural Library grid"
+      ]
+    },
     {
       "versionName": "1.0.13",
       "versionCode": 15,
