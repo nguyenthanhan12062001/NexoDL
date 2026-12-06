@@ -5,10 +5,10 @@
   "activeChannel": "stable",
   "minimumSupportedVersionCode": 1,
   "stable": {
-    "versionName": "1.0.10",
-    "versionCode": 12,
-    "tag": "v1.0.10",
-    "releaseDate": "2026-12-05",
+    "versionName": "1.0.11",
+    "versionCode": 13,
+    "tag": "v1.0.11",
+    "releaseDate": "2026-12-06",
     "status": "draft",
     "releaseNotes": "Added Rust core library and JNI bridge architecture with GitHub Actions automated .so compilation workflow."
   },
@@ -21,6 +21,15 @@
     "releaseNotes": "Beta channel baseline prepared for upcoming multi-platform extractor previews."
   },
   "versionHistory": [
+    {
+      "versionName": "1.0.11",
+      "versionCode": 13,
+      "channel": "stable",
+      "tag": "v1.0.11",
+      "releaseDate": "2026-12-06",
+      "status": "draft",
+      "releaseNotes": []
+    },
     {
       "versionName": "1.0.10",
       "versionCode": 12,
