@@ -2,6 +2,12 @@
 
 Official production releases. Beta releases are tracked separately in `CHANGELOG-BETA.md`.
 
+## [1.0.15] (versionCode 17) - 2026-12-06
+- **Channel:** `stable` | **Tag:** `v1.0.15` | **Status:** `draft`
+- Added interactive Accordion (Expandable/Collapsible Sections) to each settings group on the Settings screen
+- Groups open/close independently with smooth expand/collapse animations and rotating chevron indicators
+- All groups default to collapsed on first entry, keeping the interface clean and organized
+
 ## [1.0.14] (versionCode 16) - 2026-12-06
 - **Channel:** `stable` | **Tag:** `v1.0.14` | **Status:** `draft`
 - Complete Editorial Swiss Monochrome UI redesign with Obsidian Graphite / Archival Paper themes, Signal Orange accents, hairline dividers, and Space Grotesk + Inter + tabular JetBrains Mono typography

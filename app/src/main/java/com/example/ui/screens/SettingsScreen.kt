@@ -1,7 +1,14 @@
 package com.example.ui.screens
 
+import androidx.compose.animation.AnimatedVisibility
+import androidx.compose.animation.core.animateFloatAsState
+import androidx.compose.animation.expandVertically
+import androidx.compose.animation.fadeIn
+import androidx.compose.animation.fadeOut
+import androidx.compose.animation.shrinkVertically
 import androidx.compose.foundation.BorderStroke
 import androidx.compose.foundation.background
+import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
@@ -25,6 +32,7 @@ import androidx.compose.material.icons.rounded.Bookmark
 import androidx.compose.material.icons.rounded.ChevronRight
 import androidx.compose.material.icons.rounded.Close
 import androidx.compose.material.icons.rounded.Download
+import androidx.compose.material.icons.rounded.ExpandMore
 import androidx.compose.material.icons.rounded.FolderOpen
 import androidx.compose.material.icons.rounded.Info
 import androidx.compose.material.icons.rounded.NewReleases
@@ -36,6 +44,7 @@ import androidx.compose.material.icons.rounded.RestartAlt
 import androidx.compose.material.icons.rounded.Settings
 import androidx.compose.material.icons.rounded.Sync
 import androidx.compose.material.icons.rounded.SystemUpdate
+import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.material3.Badge
 import androidx.compose.material3.BadgedBox
 import androidx.compose.material3.Button
@@ -265,6 +274,7 @@ fun SettingsScreen(
         SwissSettingsCard(
           title = stringResource(R.string.settings_section_downloads),
           icon = Icons.Rounded.Download,
+          testTag = "section_downloads_card",
         ) {
           Text(stringResource(R.string.settings_concurrent), style = MaterialTheme.typography.labelLarge, color = colors.textSecondary)
           Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
@@ -335,6 +345,7 @@ fun SettingsScreen(
         SwissSettingsCard(
           title = stringResource(R.string.settings_section_storage),
           icon = Icons.Rounded.FolderOpen,
+          testTag = "section_storage_card",
         ) {
           Text(stringResource(R.string.settings_download_location), style = MaterialTheme.typography.labelLarge, color = colors.textSecondary)
           Surface(
@@ -413,6 +424,7 @@ fun SettingsScreen(
         SwissSettingsCard(
           title = stringResource(R.string.settings_section_sync),
           icon = Icons.Rounded.Sync,
+          testTag = "section_sync_card",
         ) {
           Text(stringResource(R.string.settings_auto_sync), style = MaterialTheme.typography.labelLarge, color = colors.textSecondary)
           FlowRow(
@@ -455,6 +467,7 @@ fun SettingsScreen(
         SwissSettingsCard(
           title = stringResource(R.string.settings_section_appearance),
           icon = Icons.Rounded.Palette,
+          testTag = "section_appearance_card",
         ) {
           Text(stringResource(R.string.settings_theme_mode), style = MaterialTheme.typography.labelLarge, color = colors.textSecondary)
           FlowRow(
@@ -504,6 +517,7 @@ fun SettingsScreen(
         SwissSettingsCard(
           title = stringResource(R.string.settings_update_section),
           icon = Icons.Rounded.SystemUpdate,
+          testTag = "section_updates_card",
         ) {
           Row(
             modifier = Modifier.fillMaxWidth(),
@@ -648,28 +662,66 @@ private fun swissChipColors() =
 private fun SwissSettingsCard(
   title: String,
   icon: ImageVector,
+  testTag: String = "",
   content: @Composable () -> Unit,
 ) {
   val colors = NexoTheme.colors
+  var expanded by rememberSaveable(title) { mutableStateOf(false) }
+  val rotation by animateFloatAsState(
+    targetValue = if (expanded) 180f else 0f,
+    label = "chevron_$title"
+  )
+
   Surface(
     shape = RoundedCornerShape(10.dp),
     color = colors.surface,
     border = BorderStroke(1.dp, colors.borderSubtle),
-    modifier = Modifier.fillMaxWidth(),
+    modifier = Modifier.fillMaxWidth().let { if (testTag.isNotBlank()) it.testTag(testTag) else it },
   ) {
-    Column(
-      modifier = Modifier.padding(NexoSpacing.md),
-      verticalArrangement = Arrangement.spacedBy(10.dp),
-    ) {
+    Column(modifier = Modifier.fillMaxWidth()) {
       Row(
+        modifier = Modifier
+          .fillMaxWidth()
+          .clickable { expanded = !expanded }
+          .padding(NexoSpacing.md),
         verticalAlignment = Alignment.CenterVertically,
-        horizontalArrangement = Arrangement.spacedBy(8.dp),
+        horizontalArrangement = Arrangement.spacedBy(10.dp),
       ) {
-        Icon(icon, contentDescription = null, tint = colors.primary, modifier = Modifier.size(18.dp))
-        Text(text = title, style = MaterialTheme.typography.titleSmall, fontWeight = FontWeight.Bold, color = colors.textPrimary)
+        Icon(icon, contentDescription = null, tint = colors.primary, modifier = Modifier.size(20.dp))
+        Text(
+          text = title,
+          style = MaterialTheme.typography.titleMedium,
+          fontWeight = FontWeight.Bold,
+          color = colors.textPrimary,
+          modifier = Modifier.weight(1f)
+        )
+        Icon(
+          imageVector = Icons.Rounded.ExpandMore,
+          contentDescription = if (expanded) "Collapse" else "Expand",
+          tint = colors.textSecondary,
+          modifier = Modifier
+            .size(20.dp)
+            .graphicsLayer(rotationZ = rotation)
+        )
       }
-      HorizontalDivider(color = colors.borderSubtle, thickness = 0.5.dp)
-      content()
+
+      AnimatedVisibility(
+        visible = expanded,
+        enter = fadeIn() + expandVertically(),
+        exit = fadeOut() + shrinkVertically(),
+      ) {
+        Column(
+          modifier = Modifier
+            .fillMaxWidth()
+            .padding(horizontal = NexoSpacing.md)
+            .padding(bottom = NexoSpacing.md),
+          verticalArrangement = Arrangement.spacedBy(10.dp),
+        ) {
+          HorizontalDivider(color = colors.borderSubtle, thickness = 0.5.dp)
+          Spacer(Modifier.height(2.dp))
+          content()
+        }
+      }
     }
   }
 }

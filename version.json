@@ -5,12 +5,12 @@
   "activeChannel": "stable",
   "minimumSupportedVersionCode": 1,
   "stable": {
-    "versionName": "1.0.14",
-    "versionCode": 16,
-    "tag": "v1.0.14",
+    "versionName": "1.0.15",
+    "versionCode": 17,
+    "tag": "v1.0.15",
     "releaseDate": "2026-12-06",
     "status": "draft",
-    "releaseNotes": "Complete Editorial Swiss Monochrome UI overhaul featuring Signal Orange accents, Space Grotesk & JetBrains Mono typography, 3-tab floating capsule navigation, top-right download queue access in Scan, and inline Settings integrating Saved Channels."
+    "releaseNotes": "Added interactive Accordion (Expandable/Collapsible Sections) with smooth animations, chevron rotation, and default collapsed state for each settings group in the Settings screen."
   },
   "beta": {
     "versionName": "1.1.0-beta.1",
@@ -21,6 +21,19 @@
     "releaseNotes": "Beta channel baseline prepared for upcoming multi-platform extractor previews."
   },
   "versionHistory": [
+    {
+      "versionName": "1.0.15",
+      "versionCode": 17,
+      "channel": "stable",
+      "tag": "v1.0.15",
+      "releaseDate": "2026-12-06",
+      "status": "draft",
+      "releaseNotes": [
+        "Added interactive Accordion (Expandable/Collapsible Sections) to each settings group on the Settings screen",
+        "Groups open/close independently with smooth expand/collapse animations and rotating chevron indicators",
+        "All groups default to collapsed on first entry, keeping the interface clean and organized"
+      ]
+    },
     {
       "versionName": "1.0.14",
       "versionCode": 16,

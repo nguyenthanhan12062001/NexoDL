@@ -5,6 +5,7 @@ import androidx.compose.ui.test.junit4.createAndroidComposeRule
 import androidx.compose.ui.test.onAllNodesWithTag
 import androidx.compose.ui.test.onNodeWithTag
 import androidx.compose.ui.test.performClick
+import androidx.compose.ui.test.performScrollTo
 import androidx.compose.ui.test.performScrollToNode
 import org.junit.Rule
 import org.junit.Test
@@ -77,13 +78,17 @@ class MainActivityLaunchTest {
       composeRule.onAllNodesWithTag("about_nexodl_card").fetchSemanticsNodes().isEmpty()
     }
 
-    // Verify inline Settings folder picker and language chips (Vietnamese & Indonesian)
-    composeRule.onNodeWithTag("settings_lazy_list").performScrollToNode(hasTestTag("settings_pick_folder_btn"))
-    composeRule.onNodeWithTag("settings_pick_folder_btn").assertExists()
-    composeRule.onNodeWithTag("settings_lazy_list").performScrollToNode(hasTestTag("lang_chip_vi"))
-    composeRule.onNodeWithTag("lang_chip_vi").performClick()
+    // Expand Storage section accordion and test folder button
+    composeRule.onNodeWithTag("section_storage_card").performScrollTo().performClick()
     composeRule.waitForIdle()
-    composeRule.onNodeWithTag("lang_chip_id").performClick()
+    composeRule.onNodeWithTag("settings_pick_folder_btn").performScrollTo().assertExists()
+
+    // Expand Appearance section accordion and test language selection (Vietnamese & Indonesian)
+    composeRule.onNodeWithTag("section_appearance_card").performScrollTo().performClick()
+    composeRule.waitForIdle()
+    composeRule.onNodeWithTag("lang_chip_vi").performScrollTo().performClick()
+    composeRule.waitForIdle()
+    composeRule.onNodeWithTag("lang_chip_id").performScrollTo().performClick()
     composeRule.waitForIdle()
   }
 }
