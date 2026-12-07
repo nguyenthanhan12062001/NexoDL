@@ -239,7 +239,8 @@ private fun NexoRootContent(viewModel: NexoViewModel) {
     tasks.count {
       it.status == DownloadStatus.DOWNLOADING ||
         it.status == DownloadStatus.QUEUED ||
-        it.status == DownloadStatus.WAITING_NETWORK
+        it.status == DownloadStatus.WAITING_NETWORK ||
+        it.status == DownloadStatus.VERIFYING
     }
 
   Box(modifier = Modifier.fillMaxSize()) {
@@ -268,6 +269,7 @@ private fun NexoRootContent(viewModel: NexoViewModel) {
                 viewModel.startScan(resumeCursor = scannerState.lastResumeCursor)
               }
             },
+            onDismiss = viewModel::dismissLiveBanner,
           )
 
           SwissFloatingCapsuleDock(
@@ -341,6 +343,7 @@ private fun NexoRootContent(viewModel: NexoViewModel) {
                 viewModel.enqueueSelectedVideos()
               },
               onOpenDownloads = viewModel::openDownloadsScreen,
+              onDismissError = viewModel::clearScanError,
               onReportSearchBounds = { searchBounds = it },
             )
           }
@@ -520,6 +523,7 @@ private fun NexoRootContent(viewModel: NexoViewModel) {
           post = activePost,
           currentSelection = scannerState.selectedQualityByPostId[activePostId],
           defaultPreset = prefs.qualityPreset,
+          preferUniversalCodec = scannerState.preferUniversalCodec,
           isProbing = scannerState.probingQualityPostIds.contains(activePostId),
           onDismiss = viewModel::dismissQualityPicker,
           onUnlockNativeQualities = { viewModel.unlockNativeQualitiesInBrowser(activePost) },
@@ -538,6 +542,11 @@ private fun NexoRootContent(viewModel: NexoViewModel) {
         selectedPosts = selectedPosts,
         activePreset = prefs.qualityPreset,
         selectedQualityByPostId = scannerState.selectedQualityByPostId,
+        activeBucketKey = scannerState.activeBatchBucketKey,
+        probingCount = scannerState.probingQualityPostIds.count { scannerState.selectedIds.contains(it) },
+        preferUniversalCodec = scannerState.preferUniversalCodec,
+        onTogglePreferUniversalCodec = viewModel::setPreferUniversalCodec,
+        onApplyDynamicBucket = viewModel::applyDynamicBucketToSelected,
         onSelectPreset = viewModel::applyBatchQualityPreset,
         onEditPostQuality = { post ->
           viewModel.dismissBatchQualitySheet()

@@ -1,5 +1,8 @@
 package com.example
 
+import com.example.extractor.MediaPost
+import com.example.extractor.MediaType
+import com.example.extractor.PlatformType
 import com.example.extractor.VideoQualityOption
 import com.example.extractor.VideoQualityPreset
 import com.example.extractor.VideoQualitySelector
@@ -243,5 +246,69 @@ class VideoQualitySelectorTest {
     assertEquals(10_000_000L, estSize)
     assertTrue(isEstimated)
     assertNotNull(bitrateOnly.shortBadgeText)
+  }
+
+  @Test
+  fun summarizeAvailableBuckets_reflectsOnlyActualVideoStreams() {
+    val postA =
+      MediaPost(
+        platform = PlatformType.DOUYIN,
+        externalId = "a",
+        channelHandle = "u1",
+        title = "A",
+        thumbnailUrl = "",
+        sourcePageUrl = "",
+        downloadUrlHd = "",
+        downloadUrlSd = "",
+        audioUrl = "",
+        mediaType = MediaType.VIDEO,
+        qualityOptions = listOf(
+          VideoQualityOption(id = "a1080", resolutionLabel = "1080p", width = 1080, height = 1920, codec = "HEVC", url = "https://a/1080.mp4"),
+          VideoQualityOption(id = "a720", resolutionLabel = "720p", width = 720, height = 1280, codec = "H.264", url = "https://a/720.mp4"),
+        ),
+      )
+    val postB =
+      MediaPost(
+        platform = PlatformType.DOUYIN,
+        externalId = "b",
+        channelHandle = "u1",
+        title = "B",
+        thumbnailUrl = "",
+        sourcePageUrl = "",
+        downloadUrlHd = "",
+        downloadUrlSd = "",
+        audioUrl = "",
+        mediaType = MediaType.VIDEO,
+        qualityOptions = listOf(
+          VideoQualityOption(id = "b720", resolutionLabel = "720p", width = 720, height = 1280, codec = "H.264", url = "https://b/720.mp4"),
+          VideoQualityOption(id = "b540", resolutionLabel = "540p", width = 540, height = 960, codec = "H.264", url = "https://b/540.mp4"),
+        ),
+      )
+
+    val buckets = VideoQualitySelector.summarizeAvailableBuckets(listOf(postA, postB)) { true }
+    assertEquals(listOf("1080p", "720p", "540p"), buckets.map { it.resolutionLabel })
+    assertEquals(1, buckets[0].matchingPostCount)
+    assertEquals(2, buckets[1].matchingPostCount)
+    assertEquals(1, buckets[2].matchingPostCount)
+    assertTrue(buckets[1].hasCompatibleH264)
+  }
+
+  @Test
+  fun pickBestMatchForTarget_prefersH264WhenUniversalCodecEnabledAndFallsBackDownward() {
+    val hevc1080 = VideoQualityOption(id = "1080_hevc", resolutionLabel = "1080p", width = 1080, height = 1920, codec = "HEVC", url = "https://a/1080_hevc.mp4")
+    val h264720 = VideoQualityOption(id = "720_h264", resolutionLabel = "720p", width = 720, height = 1280, codec = "H.264", url = "https://a/720_h264.mp4")
+    val opts = listOf(hevc1080, h264720)
+
+    // Without universal codec filter, BEST picks 1080p HEVC
+    val bestAny = VideoQualitySelector.pickByPreset(opts, VideoQualityPreset.BEST_AVAILABLE, compatibilityChecker = { true }, preferUniversalCodec = false)
+    assertEquals("1080_hevc", bestAny?.id)
+
+    // With universal codec filter, BEST skips HEVC and picks playable H.264 720p
+    val bestUniversal = VideoQualitySelector.pickByPreset(opts, VideoQualityPreset.BEST_AVAILABLE, compatibilityChecker = { true }, preferUniversalCodec = true)
+    assertEquals("720_h264", bestUniversal?.id)
+
+    // Targeting 1080p when video only has 720p falls back to 720p cleanly
+    val fallback720 = VideoQualitySelector.pickBestMatchForTarget(listOf(h264720), targetShortSide = 1080, compatibilityChecker = { true })
+    assertEquals("720_h264", fallback720?.id)
   }
 }

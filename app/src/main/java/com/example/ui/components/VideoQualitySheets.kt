@@ -36,6 +36,7 @@ import androidx.compose.material.icons.rounded.RadioButtonUnchecked
 import androidx.compose.material.icons.rounded.RestartAlt
 import androidx.compose.material.icons.rounded.Speed
 import androidx.compose.material.icons.rounded.Tune
+import androidx.compose.material.icons.rounded.VerifiedUser
 import androidx.compose.material3.Button
 import androidx.compose.material3.ButtonDefaults
 import androidx.compose.material3.CircularProgressIndicator
@@ -50,6 +51,7 @@ import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.ModalBottomSheet
 import androidx.compose.material3.OutlinedButton
 import androidx.compose.material3.Surface
+import androidx.compose.material3.Switch
 import androidx.compose.material3.Text
 import androidx.compose.material3.minimumInteractiveComponentSize
 import androidx.compose.material3.rememberModalBottomSheetState
@@ -71,6 +73,7 @@ import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import coil.compose.AsyncImage
 import com.example.R
+import com.example.extractor.DynamicQualityBucket
 import com.example.extractor.MediaPost
 import com.example.extractor.MediaType
 import com.example.extractor.VideoQualityOption
@@ -121,7 +124,7 @@ fun VideoQualityPreset.accentColor(): Color {
 
 private fun VideoQualityPreset.badgeGlyph(): String =
   when (this) {
-    VideoQualityPreset.BEST_AVAILABLE -> "4K"
+    VideoQualityPreset.BEST_AVAILABLE -> "MAX"
     VideoQualityPreset.HD_1080P -> "1080p"
     VideoQualityPreset.HD_720P -> "720p"
     VideoQualityPreset.SD_DATA_SAVER -> "SD"
@@ -272,6 +275,7 @@ fun VideoQualityPickerSheet(
   post: MediaPost,
   currentSelection: VideoQualityOption?,
   defaultPreset: VideoQualityPreset,
+  preferUniversalCodec: Boolean = false,
   isProbing: Boolean,
   onDismiss: () -> Unit,
   onUnlockNativeQualities: () -> Unit,
@@ -281,8 +285,8 @@ fun VideoQualityPickerSheet(
   val colors = NexoTheme.colors
   val sheetState = rememberModalBottomSheetState(skipPartiallyExpanded = true)
   val options = remember(post.qualityOptions) { VideoQualitySelector.sortAndDedupe(post.qualityOptions) }
-  val recommendedOption = remember(options, defaultPreset) {
-    VideoQualitySelector.pickByPreset(options, defaultPreset)
+  val recommendedOption = remember(options, defaultPreset, preferUniversalCodec) {
+    VideoQualitySelector.pickByPreset(options, defaultPreset, preferUniversalCodec = preferUniversalCodec)
   }
   val availableTiers = remember(options) {
     options.map { it.tier }.distinct().sortedByDescending { it.rank }
@@ -605,6 +609,12 @@ fun VideoQualityPickerSheet(
                       }
                     }
 
+                    val isCompatibleAlternative =
+                      isSupported &&
+                        opt.codec.equals("H.264", ignoreCase = true) &&
+                        !opt.isHdr &&
+                        options.any { it !== opt && it.shortSide == opt.shortSide && it.fps == opt.fps && it.isEfficientCodec }
+
                     // Semantic classification tag
                     when {
                       !isSupported -> {
@@ -623,6 +633,12 @@ fun VideoQualityPickerSheet(
                         StatusPillBadge(
                           text = stringResource(R.string.quality_badge_recommended),
                           tint = colors.primaryGlow,
+                        )
+                      }
+                      isCompatibleAlternative -> {
+                        StatusPillBadge(
+                          text = stringResource(R.string.quality_badge_compatible),
+                          tint = colors.infoCyan,
                         )
                       }
                       hasAlternativeCodecSameRes -> {
@@ -715,6 +731,11 @@ fun BatchQualityPickerSheet(
   selectedPosts: List<MediaPost>,
   activePreset: VideoQualityPreset,
   selectedQualityByPostId: Map<String, VideoQualityOption>,
+  activeBucketKey: String? = null,
+  probingCount: Int = 0,
+  preferUniversalCodec: Boolean = false,
+  onTogglePreferUniversalCodec: (Boolean) -> Unit = {},
+  onApplyDynamicBucket: (DynamicQualityBucket?) -> Unit = {},
   onSelectPreset: (VideoQualityPreset) -> Unit,
   onEditPostQuality: (MediaPost) -> Unit,
   onResetCustomQualities: () -> Unit = {},
@@ -726,14 +747,24 @@ fun BatchQualityPickerSheet(
   val customCount = remember(selectedPosts, selectedQualityByPostId) {
     selectedPosts.count { selectedQualityByPostId.containsKey(it.externalId) }
   }
+  val videoPosts = remember(selectedPosts) { selectedPosts.filter { it.mediaType == MediaType.VIDEO } }
+  val availableBuckets = remember(selectedPosts) { VideoQualitySelector.summarizeAvailableBuckets(selectedPosts) }
+  var showFallbackPresets by remember(selectedPosts.isEmpty(), availableBuckets.isEmpty()) {
+    mutableStateOf(selectedPosts.isEmpty() || availableBuckets.isEmpty())
+  }
 
   // Compute tier summary & estimated batch size
-  val resolvedBatchPairs = remember(selectedPosts, selectedQualityByPostId, activePreset) {
+  val resolvedBatchPairs = remember(selectedPosts, selectedQualityByPostId, activePreset, preferUniversalCodec) {
     selectedPosts.map { post ->
       val custom = selectedQualityByPostId[post.externalId]
       val resolved =
         if (post.mediaType == MediaType.VIDEO) {
-          custom ?: VideoQualitySelector.pickByPreset(post.qualityOptions, activePreset)
+          custom
+            ?: VideoQualitySelector.pickByPreset(
+              options = post.qualityOptions,
+              preset = activePreset,
+              preferUniversalCodec = preferUniversalCodec,
+            )
         } else {
           null
         }
@@ -816,17 +847,167 @@ fun BatchQualityPickerSheet(
         }
       }
 
-      Text(
-        text = stringResource(R.string.quality_preset_title),
-        style = MaterialTheme.typography.labelLarge,
-        color = colors.textSecondary,
-      )
+      if (probingCount > 0) {
+        Surface(
+          shape = RoundedCornerShape(10.dp),
+          color = colors.primary.copy(alpha = 0.10f),
+          border = BorderStroke(1.dp, colors.primary.copy(alpha = 0.3f)),
+          modifier = Modifier.fillMaxWidth().testTag("batch_probing_banner"),
+        ) {
+          Column(modifier = Modifier.padding(horizontal = 12.dp, vertical = 8.dp), verticalArrangement = Arrangement.spacedBy(6.dp)) {
+            Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+              CircularProgressIndicator(modifier = Modifier.size(14.dp), strokeWidth = 2.dp, color = colors.primaryGlow)
+              Text(
+                text = stringResource(R.string.batch_quality_probing_count, probingCount),
+                style = MaterialTheme.typography.labelSmall,
+                color = colors.primaryGlow,
+              )
+            }
+            LinearProgressIndicator(
+              modifier = Modifier.fillMaxWidth().height(3.dp).clip(RoundedCornerShape(999.dp)),
+              color = colors.primaryGlow,
+              trackColor = colors.surfaceVariant,
+            )
+          }
+        }
+      }
 
-      QualityPresetCardsGrid(
-        selectedPreset = activePreset,
-        onSelectPreset = onSelectPreset,
-        testTagPrefix = "batch_preset",
-      )
+      if (selectedPosts.isNotEmpty() && availableBuckets.isNotEmpty()) {
+        Row(
+          modifier = Modifier.fillMaxWidth(),
+          verticalAlignment = Alignment.CenterVertically,
+          horizontalArrangement = Arrangement.SpaceBetween,
+        ) {
+          Text(
+            text = stringResource(R.string.batch_quality_detected_title, videoPosts.size),
+            style = MaterialTheme.typography.labelLarge,
+            color = colors.textPrimary,
+          )
+          Surface(
+            onClick = { showFallbackPresets = !showFallbackPresets },
+            shape = RoundedCornerShape(999.dp),
+            color = colors.background,
+            border = BorderStroke(1.dp, colors.borderSubtle),
+          ) {
+            Text(
+              text = "${activePreset.localizedShortLabel()} ${if (showFallbackPresets) "▴" else "▾"}",
+              style = MaterialTheme.typography.labelSmall,
+              color = colors.textSecondary,
+              modifier = Modifier.padding(horizontal = 8.dp, vertical = 4.dp),
+            )
+          }
+        }
+
+        Row(
+          modifier = Modifier.fillMaxWidth().horizontalScroll(rememberScrollState()),
+          horizontalArrangement = Arrangement.spacedBy(8.dp),
+          verticalAlignment = Alignment.CenterVertically,
+        ) {
+          val isBestPerVideoSelected = activeBucketKey == "BEST_PER_VIDEO"
+          FilterChip(
+            selected = isBestPerVideoSelected,
+            onClick = { onApplyDynamicBucket(null) },
+            label = {
+              Text(
+                text = stringResource(R.string.batch_quality_best_per_video),
+                style = MaterialTheme.typography.labelMedium,
+                fontWeight = if (isBestPerVideoSelected) FontWeight.Bold else FontWeight.Medium,
+              )
+            },
+            leadingIcon = {
+              Icon(
+                imageVector = Icons.Rounded.AutoAwesome,
+                contentDescription = null,
+                modifier = Modifier.size(16.dp),
+              )
+            },
+            colors = FilterChipDefaults.filterChipColors(
+              selectedContainerColor = colors.warningAmber.copy(alpha = 0.2f),
+              selectedLabelColor = colors.warningAmber,
+              selectedLeadingIconColor = colors.warningAmber,
+            ),
+            modifier = Modifier.testTag("batch_bucket_best_per_video"),
+          )
+
+          availableBuckets.forEach { bucket ->
+            val isBucketSelected = activeBucketKey == bucket.key
+            val countSuffix =
+              if (bucket.totalVideoCount > 1) " (${bucket.matchingPostCount}/${bucket.totalVideoCount})"
+              else ""
+            FilterChip(
+              selected = isBucketSelected,
+              onClick = { onApplyDynamicBucket(bucket) },
+              label = {
+                Text(
+                  text = "${bucket.badgeText}$countSuffix",
+                  style = MaterialTheme.typography.labelMedium,
+                  fontWeight = if (isBucketSelected) FontWeight.Bold else FontWeight.Medium,
+                )
+              },
+              colors = FilterChipDefaults.filterChipColors(
+                selectedContainerColor = colors.primary.copy(alpha = 0.2f),
+                selectedLabelColor = colors.primaryGlow,
+              ),
+              modifier = Modifier.testTag("batch_bucket_${bucket.resolutionLabel}_${bucket.fps}"),
+            )
+          }
+        }
+      }
+
+      if (videoPosts.isNotEmpty()) {
+        Surface(
+          onClick = { onTogglePreferUniversalCodec(!preferUniversalCodec) },
+          shape = RoundedCornerShape(12.dp),
+          color = if (preferUniversalCodec) colors.infoCyan.copy(alpha = 0.1f) else colors.background,
+          border = BorderStroke(1.dp, if (preferUniversalCodec) colors.infoCyan.copy(alpha = 0.5f) else colors.borderSubtle),
+          modifier = Modifier.fillMaxWidth().testTag("batch_prefer_compatible_switch"),
+        ) {
+          Row(
+            modifier = Modifier.fillMaxWidth().padding(horizontal = 12.dp, vertical = 6.dp),
+            verticalAlignment = Alignment.CenterVertically,
+            horizontalArrangement = Arrangement.spacedBy(10.dp),
+          ) {
+            Icon(
+              imageVector = Icons.Rounded.VerifiedUser,
+              contentDescription = null,
+              tint = if (preferUniversalCodec) colors.infoCyan else colors.textSecondary,
+              modifier = Modifier.size(18.dp),
+            )
+            Column(modifier = Modifier.weight(1f)) {
+              Text(
+                text = stringResource(R.string.batch_quality_prefer_compatible),
+                style = MaterialTheme.typography.labelMedium,
+                fontWeight = FontWeight.SemiBold,
+                color = colors.textPrimary,
+              )
+              Text(
+                text = stringResource(R.string.batch_quality_prefer_compatible_desc),
+                style = MaterialTheme.typography.labelSmall,
+                color = colors.textSecondary,
+              )
+            }
+            Switch(
+              checked = preferUniversalCodec,
+              onCheckedChange = onTogglePreferUniversalCodec,
+            )
+          }
+        }
+      }
+
+      AnimatedVisibility(visible = showFallbackPresets || availableBuckets.isEmpty() || selectedPosts.isEmpty()) {
+        Column(verticalArrangement = Arrangement.spacedBy(6.dp)) {
+          Text(
+            text = stringResource(R.string.quality_preset_title),
+            style = MaterialTheme.typography.labelMedium,
+            color = colors.textSecondary,
+          )
+          QualityPresetCardsGrid(
+            selectedPreset = activePreset,
+            onSelectPreset = onSelectPreset,
+            testTagPrefix = "batch_preset",
+          )
+        }
+      }
 
       if (selectedPosts.isNotEmpty()) {
         HorizontalDivider(color = colors.borderSubtle)
@@ -899,6 +1080,9 @@ fun BatchQualityPickerSheet(
         ) {
           itemsIndexed(resolvedBatchPairs, key = { _, pair -> pair.first.externalId }) { _, (post, resolvedOpt) ->
             val customOpt = selectedQualityByPostId[post.externalId]
+            val streamCount = remember(post.qualityOptions) {
+              VideoQualitySelector.sortAndDedupe(post.qualityOptions).size
+            }
             val badgeLabel =
               if (post.mediaType == MediaType.PHOTO_SLIDE) "PHOTO"
               else resolvedOpt?.shortBadgeText ?: activePreset.localizedShortLabel()
@@ -938,18 +1122,20 @@ fun BatchQualityPickerSheet(
                     maxLines = 1,
                     overflow = TextOverflow.Ellipsis,
                   )
-                  val statusText =
-                    if (post.mediaType == MediaType.PHOTO_SLIDE) {
-                      stringResource(R.string.batch_quality_photo_label)
-                    } else if (customOpt != null) {
-                      stringResource(R.string.batch_quality_customized)
-                    } else {
-                      stringResource(R.string.batch_quality_using_preset)
-                    }
-                  val subMeta =
-                    if (!sizeLabel.isNullOrBlank()) "$statusText • $sizeLabel" else statusText
+                  val streamDetail =
+                    buildList {
+                      if (post.mediaType == MediaType.PHOTO_SLIDE) {
+                        add(stringResource(R.string.batch_quality_photo_label))
+                      } else {
+                        if (streamCount > 0) add(stringResource(R.string.quality_streams_count, streamCount))
+                        if (resolvedOpt != null && resolvedOpt.codec.isNotBlank()) add(resolvedOpt.codec)
+                        if (!sizeLabel.isNullOrBlank()) add(sizeLabel)
+                        if (customOpt != null) add(stringResource(R.string.batch_quality_customized))
+                        else if (streamCount == 0) add(stringResource(R.string.batch_quality_using_preset))
+                      }
+                    }.joinToString(" • ")
                   Text(
-                    text = subMeta,
+                    text = streamDetail,
                     style = MaterialTheme.typography.labelSmall,
                     color = if (customOpt != null) colors.primaryGlow else colors.textMuted,
                     maxLines = 1,

@@ -1,8 +1,11 @@
 package com.example
 
+import android.app.Activity
 import android.app.Application
+import android.os.Bundle
 import coil.ImageLoader
 import coil.ImageLoaderFactory
+import java.lang.ref.WeakReference
 import com.example.data.local.NexoDatabase
 import com.example.data.local.UserPreferencesRepository
 import com.example.data.repository.NexoRepository
@@ -11,6 +14,7 @@ import com.example.download.LiveActivityBus
 import com.example.download.MediaStorageHelper
 import com.example.extractor.CookieVault
 import com.example.extractor.DouyinExtractor
+import com.example.extractor.DouyinGuestSessionManager
 import com.example.extractor.ExtractorRegistry
 import com.example.extractor.TikTokExtractor
 import java.util.concurrent.TimeUnit
@@ -43,9 +47,31 @@ class NexoDlApp : Application(), ImageLoaderFactory {
     private set
 
   private lateinit var appHttpClient: OkHttpClient
+  private var activeActivityRef: WeakReference<Activity?> = WeakReference(null)
 
   override fun onCreate() {
     super.onCreate()
+    registerActivityLifecycleCallbacks(
+      object : ActivityLifecycleCallbacks {
+        override fun onActivityCreated(activity: Activity, savedInstanceState: Bundle?) {
+          activeActivityRef = WeakReference(activity)
+        }
+        override fun onActivityStarted(activity: Activity) {
+          activeActivityRef = WeakReference(activity)
+        }
+        override fun onActivityResumed(activity: Activity) {
+          activeActivityRef = WeakReference(activity)
+        }
+        override fun onActivityPaused(activity: Activity) {}
+        override fun onActivityStopped(activity: Activity) {}
+        override fun onActivitySaveInstanceState(activity: Activity, outState: Bundle) {}
+        override fun onActivityDestroyed(activity: Activity) {
+          if (activeActivityRef.get() === activity) {
+            activeActivityRef = WeakReference(null)
+          }
+        }
+      }
+    )
     com.example.extractor.VideoQualitySelector.deviceCompatibilityChecker =
       com.example.extractor.DeviceCodecSupport::isSupported
     val cookieStore = java.util.concurrent.ConcurrentHashMap<String, MutableList<okhttp3.Cookie>>()
@@ -98,11 +124,22 @@ class NexoDlApp : Application(), ImageLoaderFactory {
       )
     preferences = UserPreferencesRepository(this)
     cookieVault = CookieVault(this)
+    val douyinGuestSession =
+      DouyinGuestSessionManager(
+        context = this,
+        cookieVault = cookieVault,
+        activeActivityProvider = { activeActivityRef.get() },
+      )
     extractorRegistry =
       ExtractorRegistry(
         listOf(
           TikTokExtractor(appHttpClient, cookieVault),
-          DouyinExtractor(appHttpClient, cookieVault),
+          DouyinExtractor(
+            client = appHttpClient,
+            cookieVault = cookieVault,
+            ensureGuestCookies = douyinGuestSession::ensureGuestCookies,
+            resolveSecUidInBackground = douyinGuestSession::resolveSecUidBySearch,
+          ),
         )
       )
     liveBus = LiveActivityBus()
@@ -139,7 +176,14 @@ class NexoDlApp : Application(), ImageLoaderFactory {
           val host = req.url.host.lowercase()
           val builder =
             req.newBuilder()
-              .header("User-Agent", TikTokExtractor.USER_AGENT)
+              .header(
+                "User-Agent",
+                if (host.contains("douyin") || host.contains("iesdouyin")) {
+                  DouyinExtractor.MOBILE_USER_AGENT
+                } else {
+                  TikTokExtractor.USER_AGENT
+                },
+              )
           if (host.contains("tiktok") || host.contains("muscdn") || host.contains("byteoversea") || host.contains("ibytedtos")) {
             builder.header("Referer", "https://www.tiktok.com/")
           } else if (
@@ -150,7 +194,7 @@ class NexoDlApp : Application(), ImageLoaderFactory {
             host.contains("pstatp") ||
             host.contains("zjcdn")
           ) {
-            builder.header("Referer", "https://www.douyin.com/")
+            builder.header("Referer", "https://m.douyin.com/")
           }
           chain.proceed(builder.build())
         }

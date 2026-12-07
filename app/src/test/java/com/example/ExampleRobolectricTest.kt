@@ -921,6 +921,270 @@ class ExampleRobolectricTest {
   }
 
   @Test
+  fun douyinMobileShareAndGuestCookiePipelineExtractsVideosAndFallsBackToMobileWebView() = runTest {
+    val testSecUid = "MS4wLjABAAAAfSxBYimoCmZ8PjEV0yd0ETo9gZHW9DJCHO0arjojTuQ"
+    val requestedUrls = mutableListOf<String>()
+    var sawMobileUa = false
+    var sawGuestCookie = false
+    var sawABogus = false
+
+    val ssrClient =
+      OkHttpClient.Builder()
+        .addInterceptor(
+          Interceptor { chain ->
+            val req = chain.request()
+            val url = req.url.toString()
+            requestedUrls.add(url)
+            when {
+              url.startsWith("https://m.douyin.com/share/user/") -> {
+                if (req.header("User-Agent") == DouyinExtractor.MOBILE_USER_AGENT) {
+                  sawMobileUa = true
+                }
+                val html =
+                  """
+                  <html><head><script>
+                  window._ROUTER_DATA = {
+                    "loaderData": {
+                      "user_page": {
+                        "userInfo": {
+                          "user": {
+                            "sec_uid": "$testSecUid",
+                            "nickname": "Mobile Creator",
+                            "follower_count": 42000
+                          }
+                        },
+                        "aweme_list": [
+                          {
+                            "aweme_id": "745000111222333",
+                            "desc": "Mobile Router Video",
+                            "author": {"sec_uid": "$testSecUid"},
+                            "video": {
+                              "duration": 15000,
+                              "play_addr": {"url_list": ["https://v26.douyinvod.com/play/mobile_ssr.mp4"]}
+                            },
+                            "statistics": {"play_count": 9900}
+                          }
+                        ]
+                      }
+                    }
+                  };
+                  </script></head><body></body></html>
+                  """.trimIndent()
+                Response.Builder()
+                  .request(req)
+                  .protocol(Protocol.HTTP_1_1)
+                  .code(200)
+                  .message("OK")
+                  .body(html.toResponseBody("text/html".toMediaType()))
+                  .build()
+              }
+              url.startsWith("https://www.douyin.com/aweme/v1/web/aweme/post/") -> {
+                val cookie = req.header("Cookie").orEmpty()
+                if (cookie.contains("ttwid=guest_ttwid") && cookie.contains("msToken=guest_ms") && cookie.contains("odin_tt=guest_odin")) {
+                  sawGuestCookie = true
+                }
+                if (url.contains("a_bogus=")) {
+                  sawABogus = true
+                }
+                val json =
+                  """
+                  {
+                    "status_code": 0,
+                    "has_more": 0,
+                    "max_cursor": 0,
+                    "aweme_list": [
+                      {
+                        "aweme_id": "745000999888777",
+                        "desc": "Signed Guest API Video",
+                        "author": {"sec_uid": "$testSecUid"},
+                        "video": {
+                          "duration": 22000,
+                          "play_addr": {"url_list": ["https://v26.douyinvod.com/play/guest_api.mp4"]}
+                        }
+                      }
+                    ]
+                  }
+                  """.trimIndent()
+                Response.Builder()
+                  .request(req)
+                  .protocol(Protocol.HTTP_1_1)
+                  .code(200)
+                  .message("OK")
+                  .body(json.toResponseBody("application/json".toMediaType()))
+                  .build()
+              }
+              else ->
+                Response.Builder()
+                  .request(req)
+                  .protocol(Protocol.HTTP_1_1)
+                  .code(403)
+                  .message("Blocked")
+                  .body("{}".toResponseBody("application/json".toMediaType()))
+                  .build()
+            }
+          }
+        )
+        .build()
+
+    val vault = CookieVault(context)
+    val douyinWithGuestWarmer =
+      DouyinExtractor(
+        client = ssrClient,
+        cookieVault = vault,
+        ensureGuestCookies = { _ ->
+          val guest = "ttwid=guest_ttwid; msToken=guest_ms; odin_tt=guest_odin"
+          vault.saveCookie(PlatformType.DOUYIN, guest)
+          guest
+        },
+      )
+
+    val events = mutableListOf<com.example.extractor.ScanEvent>()
+    douyinWithGuestWarmer
+      .resolveProfile("https://www.douyin.com/user/$testSecUid", com.example.extractor.ScanMode.LATEST_30, "0", 0L)
+      .collect { events.add(it) }
+
+    assertTrue(requestedUrls.any { it == "https://m.douyin.com/share/user/$testSecUid" })
+    assertTrue(sawMobileUa)
+    assertTrue(sawGuestCookie)
+    assertTrue(sawABogus)
+    val loadedPosts = events.filterIsInstance<com.example.extractor.ScanEvent.PageLoaded>().flatMap { it.posts }
+    assertTrue(loadedPosts.any { it.externalId == "745000111222333" })
+    assertTrue(loadedPosts.any { it.externalId == "745000999888777" })
+
+    // When all direct endpoints fail/block, VerificationNeeded must point to m.douyin.com/share/user/<sec_uid>
+    val blockedClient =
+      OkHttpClient.Builder()
+        .addInterceptor(
+          Interceptor { chain ->
+            Response.Builder()
+              .request(chain.request())
+              .protocol(Protocol.HTTP_1_1)
+              .code(403)
+              .message("Blocked")
+              .body("captcha_verify".toResponseBody("text/html".toMediaType()))
+              .build()
+          }
+        )
+        .build()
+    val blockedDouyin = DouyinExtractor(blockedClient, vault)
+    val blockedEvents = mutableListOf<com.example.extractor.ScanEvent>()
+    blockedDouyin
+      .resolveProfile(testSecUid, com.example.extractor.ScanMode.LATEST_30, "0", 0L)
+      .collect { blockedEvents.add(it) }
+    val verif = blockedEvents.filterIsInstance<com.example.extractor.ScanEvent.VerificationNeeded>().firstOrNull()
+    assertNotNull(verif)
+    assertEquals("https://m.douyin.com/share/user/$testSecUid", verif?.challengeUrl)
+
+    // Bare Douyin username (e.g. CLo111o3) auto-resolves to sec_uid and loads mobile profile videos directly
+    val searchAndProfileClient =
+      OkHttpClient.Builder()
+        .addInterceptor(
+          Interceptor { chain ->
+            val url = chain.request().url.toString()
+            when {
+              url.startsWith("https://www.douyin.com/aweme/v1/web/discover/search/") -> {
+                val searchJson =
+                  """
+                  {
+                    "status_code": 0,
+                    "user_list": [
+                      {
+                        "user_info": {
+                          "sec_uid": "$testSecUid",
+                          "unique_id": "CLo111o3",
+                          "nickname": "CLo Creator"
+                        }
+                      }
+                    ]
+                  }
+                  """.trimIndent()
+                Response.Builder()
+                  .request(chain.request())
+                  .protocol(Protocol.HTTP_1_1)
+                  .code(200)
+                  .message("OK")
+                  .body(searchJson.toResponseBody("application/json".toMediaType()))
+                  .build()
+              }
+              url == "https://m.douyin.com/share/user/$testSecUid" -> {
+                val html =
+                  """
+                  <html><head><script>
+                  window._ROUTER_DATA = {
+                    "loaderData": {
+                      "user_page": {
+                        "aweme_list": [
+                          {
+                            "aweme_id": "7451234567890",
+                            "desc": "Auto Resolved ID Video",
+                            "author": {"sec_uid": "$testSecUid"},
+                            "video": {"play_addr": {"url_list": ["https://v26.douyinvod.com/play/auto_id.mp4"]}}
+                          }
+                        ]
+                      }
+                    }
+                  };
+                  </script></head><body></body></html>
+                  """.trimIndent()
+                Response.Builder()
+                  .request(chain.request())
+                  .protocol(Protocol.HTTP_1_1)
+                  .code(200)
+                  .message("OK")
+                  .body(html.toResponseBody("text/html".toMediaType()))
+                  .build()
+              }
+              else ->
+                Response.Builder()
+                  .request(chain.request())
+                  .protocol(Protocol.HTTP_1_1)
+                  .code(403)
+                  .message("Blocked")
+                  .body("{}".toResponseBody("application/json".toMediaType()))
+                  .build()
+            }
+          }
+        )
+        .build()
+
+    val bareIdDouyin =
+      DouyinExtractor(
+        client = searchAndProfileClient,
+        cookieVault = vault,
+        ensureGuestCookies = { "ttwid=guest_ttwid; msToken=guest_ms; odin_tt=guest_odin" },
+        resolveSecUidInBackground = { null },
+      )
+    val bareEvents = mutableListOf<com.example.extractor.ScanEvent>()
+    bareIdDouyin
+      .resolveProfile("@CLo111o3", com.example.extractor.ScanMode.LATEST_30, "0", 0L)
+      .collect { bareEvents.add(it) }
+    val barePosts = bareEvents.filterIsInstance<com.example.extractor.ScanEvent.PageLoaded>().flatMap { it.posts }
+    assertTrue(barePosts.any { it.externalId == "7451234567890" })
+    assertEquals(testSecUid, vault.getCachedDouyinSecUid("CLo111o3"))
+
+    val mockSearchHtml =
+      """
+      <style>body{width:100%;}</style>
+      <a href="//duckduckgo.com/l/?uddg=https%3A%2F%2Fwww.douyin.com%2Fuser%2F$testSecUid">CLo111o3 - Douyin</a>
+      """.trimIndent()
+    assertEquals(testSecUid, bareIdDouyin.extractSecUidFromSearchHtml(mockSearchHtml, "CLo111o3"))
+
+    val bingUrlRaw = "https://www.douyin.com/user/$testSecUid"
+    val bingEncoded = java.util.Base64.getUrlEncoder().withoutPadding().encodeToString(bingUrlRaw.toByteArray())
+    val mockBingHtml =
+      """
+      <div class="b_algo"><a href="https://www.bing.com/ck/a?!&&p=123&u=a1$bingEncoded">CLo111o3</a></div>
+      """.trimIndent()
+    assertTrue(bareIdDouyin.extractSecUidCandidatesFromSearchHtml(mockBingHtml).contains(testSecUid))
+
+    val trickyRouterHtml =
+      """
+      <script>window._ROUTER_DATA = {"loaderData":{"user":{"sec_uid":"$testSecUid"}}};window.__extra = {a: 1};</script>
+      """.trimIndent()
+    assertNotNull(bareIdDouyin.extractRouterDataJson(trickyRouterHtml))
+  }
+
+  @Test
   fun githubUpdateCheckerFallsBackToWebAtomAndExpandedAssetsOnApi403() = runTest {
     val rateLimitedClient =
       OkHttpClient.Builder()

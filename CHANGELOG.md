@@ -2,6 +2,20 @@
 
 Official production releases. Beta releases are tracked separately in `CHANGELOG-BETA.md`.
 
+## [1.0.17] (versionCode 19) - 2026-12-07
+- **Channel:** `stable` | **Tag:** `v1.0.17` | **Status:** `draft`
+- Switched built-in Media3 player surface to TextureView inside VerticalPager, relaxed DefaultTrackSelector and SDR 720p/1080p codec checks, and added automatic + manual HW/SW decoder fallback to eliminate black-screen playback
+- Upgraded download quality selection from static presets to video-driven dynamic quality discovery, background batch stream probing, H.264 playable preference toggle, and accurate quality preservation across URL refreshes
+- Added swipe-to-dismiss and auto-hide behavior on error banners plus live queue countdown badge on the Scan download button
+
+## [1.0.16] (versionCode 18) - 2026-12-07
+- **Channel:** `stable` | **Tag:** `v1.0.16` | **Status:** `draft`
+- Switched Douyin profile and video scanning to Mobile Web share endpoints (m.douyin.com / iesdouyin.com) with SSR RENDER_DATA / _ROUTER_DATA extraction and mobile API pagination
+- Added automatic Douyin guest cookie initialization (ttwid, msToken, odin_tt) with pure-Kotlin SM3/RC4 a_bogus query signing for direct guest API access
+- Added automatic Douyin ID/username-to-sec_uid resolution via cached lookup, signed search API, web search decoding, and attached headless search WebView with login-aware mobile/desktop routing
+- Enforced iPhone Safari Mobile User-Agent (with navigator.platform and userAgentData alignment), disabled wide viewport/overview mode, and blocked redirects back to www.douyin.com in guest WebView
+- Upgraded WebView Auto Scroll to scroll nested mobile overflow containers, dispatch scroll events, and fall back to native WebView scrolling
+
 ## [1.0.15] (versionCode 17) - 2026-12-06
 - **Channel:** `stable` | **Tag:** `v1.0.15` | **Status:** `draft`
 - Added interactive Accordion (Expandable/Collapsible Sections) to each settings group on the Settings screen

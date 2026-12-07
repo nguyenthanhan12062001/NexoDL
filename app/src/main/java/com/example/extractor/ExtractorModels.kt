@@ -155,9 +155,33 @@ data class VideoQualityOption(
     }
 }
 
+data class DynamicQualityBucket(
+  val key: String,
+  val resolutionLabel: String,
+  val shortSide: Int,
+  val fps: Int,
+  val tier: VideoQualityTier,
+  val matchingPostCount: Int,
+  val totalVideoCount: Int,
+  val hasCompatibleH264: Boolean = false,
+) {
+  val badgeText: String
+    get() = buildString {
+      append(resolutionLabel)
+      if (fps >= 50) {
+        append(" ${fps}fps")
+      }
+    }
+}
+
 object VideoQualitySelector {
   @Volatile
   var deviceCompatibilityChecker: (VideoQualityOption) -> Boolean = { true }
+
+  fun isUniversalPlayableCodec(option: VideoQualityOption): Boolean {
+    if (option.isHdr) return false
+    return option.codec.equals("H.264", ignoreCase = true) || option.codec.isBlank()
+  }
 
   fun isDirectMp4StreamUrl(url: String, formatHint: String = ""): Boolean {
     val trimmed = url.trim()
@@ -334,30 +358,162 @@ object VideoQualitySelector {
   fun pickByPreset(
     options: List<VideoQualityOption>,
     preset: VideoQualityPreset,
+    preferUniversalCodec: Boolean = false,
     compatibilityChecker: (VideoQualityOption) -> Boolean = deviceCompatibilityChecker,
   ): VideoQualityOption? {
     if (options.isEmpty()) return null
     val sorted = sortAndDedupe(options, compatibilityChecker)
+    val isPlayable: (VideoQualityOption) -> Boolean = { opt ->
+      compatibilityChecker(opt) && (!preferUniversalCodec || isUniversalPlayableCodec(opt))
+    }
+    val pickFromRange: (IntRange, Boolean) -> VideoQualityOption? = { range, preferSmallest ->
+      if (preferSmallest) {
+        sorted.lastOrNull { it.shortSide in range && isPlayable(it) }
+          ?: sorted.lastOrNull { it.shortSide in range && compatibilityChecker(it) }
+          ?: sorted.lastOrNull { it.shortSide in range }
+      } else {
+        sorted.firstOrNull { it.shortSide in range && isPlayable(it) }
+          ?: sorted.firstOrNull { it.shortSide in range && compatibilityChecker(it) }
+          ?: sorted.firstOrNull { it.shortSide in range }
+      }
+    }
     return when (preset) {
       VideoQualityPreset.BEST_AVAILABLE ->
-        sorted.firstOrNull { compatibilityChecker(it) } ?: sorted.firstOrNull()
+        sorted.firstOrNull { isPlayable(it) }
+          ?: sorted.firstOrNull { compatibilityChecker(it) }
+          ?: sorted.firstOrNull()
       VideoQualityPreset.HD_1080P ->
-        sorted.firstOrNull { it.shortSide in 1..1150 && compatibilityChecker(it) }
-          ?: sorted.firstOrNull { it.shortSide in 1..1150 }
+        pickFromRange(1..1150, false)
+          ?: sorted.firstOrNull { isPlayable(it) }
           ?: sorted.firstOrNull { compatibilityChecker(it) }
           ?: sorted.lastOrNull()
       VideoQualityPreset.HD_720P ->
-        sorted.firstOrNull { it.shortSide in 1..780 && compatibilityChecker(it) }
-          ?: sorted.firstOrNull { it.shortSide in 1..780 }
+        pickFromRange(1..780, false)
+          ?: sorted.firstOrNull { isPlayable(it) }
           ?: sorted.firstOrNull { compatibilityChecker(it) }
           ?: sorted.lastOrNull()
       VideoQualityPreset.SD_DATA_SAVER ->
-        sorted.lastOrNull { it.shortSide in 480..576 && compatibilityChecker(it) }
-          ?: sorted.lastOrNull { it.shortSide in 480..576 }
-          ?: sorted.lastOrNull { it.shortSide in 1..576 && compatibilityChecker(it) }
-          ?: sorted.lastOrNull { it.shortSide in 1..576 }
+        pickFromRange(480..576, true)
+          ?: pickFromRange(1..576, true)
+          ?: sorted.lastOrNull { isPlayable(it) }
+          ?: sorted.lastOrNull { compatibilityChecker(it) }
           ?: sorted.lastOrNull()
     }
+  }
+
+  fun summarizeAvailableBuckets(
+    posts: List<MediaPost>,
+    compatibilityChecker: (VideoQualityOption) -> Boolean = deviceCompatibilityChecker,
+  ): List<DynamicQualityBucket> {
+    val videoPosts = posts.filter { it.mediaType == MediaType.VIDEO }
+    if (videoPosts.isEmpty()) return emptyList()
+    val totalVideos = videoPosts.size
+
+    data class BucketAccumulator(
+      val resolutionLabel: String,
+      val shortSide: Int,
+      val fps: Int,
+      val tier: VideoQualityTier,
+      val postIds: MutableSet<String> = linkedSetOf(),
+      var hasCompatibleH264: Boolean = false,
+    )
+
+    val accumulators = linkedMapOf<String, BucketAccumulator>()
+    for (post in videoPosts) {
+      val opts = sortAndDedupe(post.qualityOptions, compatibilityChecker)
+      for (opt in opts) {
+        val normalizedFps = if (opt.fps >= 50) opt.fps else 0
+        val key = "${opt.shortSide}:$normalizedFps:${opt.resolutionLabel}"
+        val acc =
+          accumulators.getOrPut(key) {
+            BucketAccumulator(
+              resolutionLabel = opt.resolutionLabel,
+              shortSide = opt.shortSide,
+              fps = normalizedFps,
+              tier = opt.tier,
+            )
+          }
+        acc.postIds.add(post.externalId)
+        if (compatibilityChecker(opt) && opt.codec.equals("H.264", ignoreCase = true) && !opt.isHdr) {
+          acc.hasCompatibleH264 = true
+        }
+      }
+    }
+
+    return accumulators.entries
+      .map { (key, acc) ->
+        DynamicQualityBucket(
+          key = key,
+          resolutionLabel = acc.resolutionLabel,
+          shortSide = acc.shortSide,
+          fps = acc.fps,
+          tier = acc.tier,
+          matchingPostCount = acc.postIds.size,
+          totalVideoCount = totalVideos,
+          hasCompatibleH264 = acc.hasCompatibleH264,
+        )
+      }
+      .sortedWith(
+        compareByDescending<DynamicQualityBucket> { it.shortSide }
+          .thenByDescending { it.fps }
+          .thenByDescending { it.tier.rank }
+          .thenByDescending { it.matchingPostCount }
+      )
+  }
+
+  fun pickBestMatchForTarget(
+    options: List<VideoQualityOption>,
+    targetShortSide: Int = 0,
+    targetFps: Int = 0,
+    targetResolutionLabel: String = "",
+    preferUniversalCodec: Boolean = false,
+    preset: VideoQualityPreset = VideoQualityPreset.BEST_AVAILABLE,
+    compatibilityChecker: (VideoQualityOption) -> Boolean = deviceCompatibilityChecker,
+  ): VideoQualityOption? {
+    if (options.isEmpty()) return null
+    val sorted = sortAndDedupe(options, compatibilityChecker)
+    val isPlayable: (VideoQualityOption) -> Boolean = { opt ->
+      compatibilityChecker(opt) && (!preferUniversalCodec || isUniversalPlayableCodec(opt))
+    }
+
+    if (targetShortSide <= 0 && targetFps <= 0 && targetResolutionLabel.isBlank()) {
+      return pickByPreset(sorted, preset, preferUniversalCodec, compatibilityChecker)
+    }
+
+    val matchesResolution: (VideoQualityOption) -> Boolean = { opt ->
+      when {
+        targetShortSide > 0 ->
+          opt.shortSide == targetShortSide ||
+            (targetResolutionLabel.isNotBlank() && opt.resolutionLabel.equals(targetResolutionLabel, ignoreCase = true))
+        targetResolutionLabel.isNotBlank() ->
+          opt.resolutionLabel.equals(targetResolutionLabel, ignoreCase = true)
+        else -> true
+      }
+    }
+    val matchesFps: (VideoQualityOption) -> Boolean = { opt ->
+      if (targetFps >= 50) opt.fps == targetFps
+      else opt.fps < 50
+    }
+
+    // 1. Exact resolution + fps + preferred codec
+    sorted.firstOrNull { matchesResolution(it) && matchesFps(it) && isPlayable(it) }?.let { return it }
+    sorted.firstOrNull { matchesResolution(it) && matchesFps(it) && compatibilityChecker(it) }?.let { return it }
+    sorted.firstOrNull { matchesResolution(it) && matchesFps(it) }?.let { return it }
+
+    // 2. Exact resolution regardless of FPS
+    sorted.firstOrNull { matchesResolution(it) && isPlayable(it) }?.let { return it }
+    sorted.firstOrNull { matchesResolution(it) && compatibilityChecker(it) }?.let { return it }
+    sorted.firstOrNull { matchesResolution(it) }?.let { return it }
+
+    // 3. Closest lower-or-equal resolution
+    if (targetShortSide > 0) {
+      val ceiling = targetShortSide + 20
+      sorted.firstOrNull { it.shortSide in 1..ceiling && isPlayable(it) }?.let { return it }
+      sorted.firstOrNull { it.shortSide in 1..ceiling && compatibilityChecker(it) }?.let { return it }
+      sorted.firstOrNull { it.shortSide in 1..ceiling }?.let { return it }
+    }
+
+    return pickByPreset(sorted, preset, preferUniversalCodec, compatibilityChecker)
   }
 
   fun pickClosestMatch(
@@ -370,13 +526,21 @@ object VideoQualitySelector {
   ): VideoQualityOption? {
     if (options.isEmpty()) return null
     val sorted = sortAndDedupe(options, compatibilityChecker)
+    val preferH264 = targetCodec.equals("H.264", ignoreCase = true)
     if (targetHeight <= 0 && targetFps <= 0 && targetCodec.isBlank()) {
-      return pickByPreset(sorted, preset, compatibilityChecker)
+      return pickByPreset(sorted, preset, preferUniversalCodec = false, compatibilityChecker = compatibilityChecker)
     }
     sorted.firstOrNull {
       (targetHeight <= 0 || it.shortSide == targetHeight) &&
         (targetFps <= 0 || it.fps == targetFps) &&
         (targetCodec.isBlank() || it.codec.equals(targetCodec, ignoreCase = true))
+    }?.let { return it }
+
+    sorted.firstOrNull {
+      (targetHeight <= 0 || it.shortSide == targetHeight) &&
+        (targetFps <= 0 || it.fps == targetFps) &&
+        compatibilityChecker(it) &&
+        (!preferH264 || isUniversalPlayableCodec(it))
     }?.let { return it }
 
     sorted.firstOrNull {
@@ -391,10 +555,14 @@ object VideoQualitySelector {
     }?.let { return it }
 
     if (targetHeight > 0) {
-      sorted.firstOrNull { it.shortSide in 1..targetHeight && compatibilityChecker(it) }?.let { return it }
-      sorted.firstOrNull { it.shortSide in 1..targetHeight }?.let { return it }
+      val ceiling = targetHeight + 20
+      sorted.firstOrNull {
+        it.shortSide in 1..ceiling && compatibilityChecker(it) && (!preferH264 || isUniversalPlayableCodec(it))
+      }?.let { return it }
+      sorted.firstOrNull { it.shortSide in 1..ceiling && compatibilityChecker(it) }?.let { return it }
+      sorted.firstOrNull { it.shortSide in 1..ceiling }?.let { return it }
     }
-    return pickByPreset(sorted, preset, compatibilityChecker)
+    return pickByPreset(sorted, preset, preferUniversalCodec = preferH264, compatibilityChecker = compatibilityChecker)
   }
 }
 

@@ -40,8 +40,11 @@ import androidx.compose.material.icons.rounded.AudioFile
 import androidx.compose.material.icons.rounded.Delete
 import androidx.compose.material.icons.rounded.ErrorOutline
 import androidx.compose.material.icons.automirrored.rounded.OpenInNew
+import android.view.LayoutInflater
+import androidx.compose.material.icons.rounded.Memory
 import androidx.compose.material.icons.rounded.Pause
 import androidx.compose.material.icons.rounded.PlayArrow
+import androidx.compose.material.icons.rounded.Refresh
 import androidx.compose.material.icons.rounded.Repeat
 import androidx.compose.material.icons.rounded.ScreenRotation
 import androidx.compose.material.icons.rounded.Share
@@ -52,6 +55,7 @@ import androidx.compose.material3.ButtonDefaults
 import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
 import androidx.compose.material3.MaterialTheme
+import androidx.compose.material3.OutlinedButton
 import androidx.compose.material3.Slider
 import androidx.compose.material3.SliderDefaults
 import androidx.compose.material3.Surface
@@ -92,6 +96,7 @@ import androidx.media3.common.Tracks
 import androidx.media3.common.util.UnstableApi
 import androidx.media3.exoplayer.DefaultRenderersFactory
 import androidx.media3.exoplayer.ExoPlayer
+import androidx.media3.exoplayer.mediacodec.MediaCodecSelector
 import androidx.media3.exoplayer.trackselection.DefaultTrackSelector
 import androidx.media3.ui.AspectRatioFrameLayout
 import androidx.media3.ui.PlayerView
@@ -518,6 +523,9 @@ private fun PlayerPageContent(
   var isPlaying by remember { mutableStateOf(true) }
   var isVideoRendered by remember(item.id) { mutableStateOf(false) }
   var hasVideoDecodeError by remember(item.id, isActivePage) { mutableStateOf(false) }
+  var preferSoftwareDecoder by remember(item.id, isActivePage) { mutableStateOf(false) }
+  var decoderRetryNonce by remember(item.id, isActivePage) { mutableIntStateOf(0) }
+  var resumePositionMs by remember(item.id) { mutableLongStateOf(0L) }
   var decodeSpecSummary by remember(item.id, isActivePage) { mutableStateOf<String?>(null) }
   var isVideoPlayabilityChecked by remember(item.id, isActivePage) {
     mutableStateOf(item.mediaType != MediaType.VIDEO)
@@ -560,8 +568,8 @@ private fun PlayerPageContent(
   }
 
   // Pre-flight check: inspect video stream via MediaExtractor before ExoPlayer configures MediaCodec
-  // so streams exceeding device decoder capabilities (e.g. 2160x4680 @ 60fps HEVC Main10 PQ)
-  // show the external-player fallback cleanly without triggering MediaCodec BAD_VALUE errors.
+  // so clearly unsupported 4K 10-bit HDR streams show the external-player fallback cleanly,
+  // while standard <=1080p SDR streams (e.g., 720p HEVC/H.264) are allowed through to ExoPlayer + SW fallback.
   LaunchedEffect(item.id, isActivePage, fileExists) {
     if (!isActivePage || !fileExists || item.mediaType != MediaType.VIDEO) {
       isVideoPlayabilityChecked = true
@@ -579,24 +587,56 @@ private fun PlayerPageContent(
     }
   }
 
-  // Detect audio-only / black-frame 4K decode failure if playback starts but zero video frames render
-  LaunchedEffect(item.id, isActivePage, isPlaying, isVideoRendered, fileExists, isVideoTrackSupported) {
+  // Detect audio-only / black-frame decode failure: first automatically fall back from HW to SW decoder,
+  // and only show the error card if software decoding also fails to render frames.
+  LaunchedEffect(
+    item.id,
+    isActivePage,
+    isPlaying,
+    isVideoRendered,
+    fileExists,
+    isVideoTrackSupported,
+    preferSoftwareDecoder,
+    decoderRetryNonce,
+  ) {
     if (
       isActivePage &&
         fileExists &&
         item.mediaType == MediaType.VIDEO &&
         isVideoTrackSupported &&
         isPlaying &&
-        !isVideoRendered
+        !isVideoRendered &&
+        !hasVideoDecodeError
     ) {
-      delay(2800L)
-      if (!isVideoRendered && (positionMs >= 1000L || exoPlayer?.isPlaying == true)) {
-        hasVideoDecodeError = true
+      val waitMs = if (!preferSoftwareDecoder) 1800L else 2800L
+      delay(waitMs)
+      if (!isVideoRendered) {
+        val currentPlayer = exoPlayer
+        val isProgressing =
+          positionMs >= 350L ||
+            currentPlayer?.isPlaying == true ||
+            currentPlayer?.playbackState == Player.STATE_READY
+        if (isProgressing) {
+          if (!preferSoftwareDecoder) {
+            resumePositionMs = (currentPlayer?.currentPosition ?: positionMs).coerceAtLeast(0L)
+            preferSoftwareDecoder = true
+          } else {
+            hasVideoDecodeError = true
+          }
+        }
       }
     }
   }
 
-  DisposableEffect(item.id, isActivePage, fileExists, isVideoPlayabilityChecked, isVideoTrackSupported) {
+  DisposableEffect(
+    item.id,
+    isActivePage,
+    fileExists,
+    isVideoPlayabilityChecked,
+    isVideoTrackSupported,
+    preferSoftwareDecoder,
+    decoderRetryNonce,
+  ) {
     if (
       !isActivePage ||
         !fileExists ||
@@ -607,23 +647,33 @@ private fun PlayerPageContent(
       if (!isActivePage) {
         isVideoRendered = false
         hasVideoDecodeError = false
+        preferSoftwareDecoder = false
       }
       onDispose {}
     } else {
       val renderersFactory =
-        DefaultRenderersFactory(context)
-          .setExtensionRendererMode(DefaultRenderersFactory.EXTENSION_RENDERER_MODE_ON)
-          .setEnableDecoderFallback(true)
+        DefaultRenderersFactory(context).apply {
+          if (preferSoftwareDecoder) {
+            setExtensionRendererMode(DefaultRenderersFactory.EXTENSION_RENDERER_MODE_PREFER)
+            setMediaCodecSelector(SoftwareFirstMediaCodecSelector)
+          } else {
+            setExtensionRendererMode(DefaultRenderersFactory.EXTENSION_RENDERER_MODE_ON)
+          }
+          setEnableDecoderFallback(true)
+        }
 
       val trackSelector =
         DefaultTrackSelector(context).apply {
           parameters =
             buildUponParameters()
-              .setExceedVideoConstraintsIfNecessary(false)
-              .setExceedRendererCapabilitiesIfNecessary(false)
+              .setAllowVideoMixedMimeTypeAdaptiveness(true)
+              .setAllowVideoNonSeamlessAdaptiveness(true)
+              .setExceedVideoConstraintsIfNecessary(true)
+              .setExceedRendererCapabilitiesIfNecessary(true)
               .build()
         }
 
+      val startSeekMs = resumePositionMs.coerceAtLeast(0L)
       val player =
         ExoPlayer.Builder(context, renderersFactory)
           .setTrackSelector(trackSelector)
@@ -642,6 +692,9 @@ private fun PlayerPageContent(
             repeatMode = if (autoAdvance) Player.REPEAT_MODE_OFF else Player.REPEAT_MODE_ONE
             setPlaybackSpeed(effectiveSpeed)
             setMediaItem(MediaItem.fromUri(Uri.parse(item.localUri)))
+            if (startSeekMs > 0L) {
+              seekTo(startSeekMs)
+            }
             playWhenReady = true
           }
 
@@ -650,15 +703,21 @@ private fun PlayerPageContent(
           override fun onRenderedFirstFrame() {
             isVideoRendered = true
             hasVideoDecodeError = false
+            resumePositionMs = 0L
           }
 
           override fun onTracksChanged(tracks: Tracks) {
             if (item.mediaType == MediaType.VIDEO) {
               val videoGroups = tracks.groups.filter { it.type == C.TRACK_TYPE_VIDEO }
               if (videoGroups.isNotEmpty() && videoGroups.none { it.isSupported }) {
-                hasVideoDecodeError = true
-                isPlaying = false
-                runCatching { player.pause() }
+                if (!preferSoftwareDecoder) {
+                  resumePositionMs = player.currentPosition.coerceAtLeast(0L)
+                  preferSoftwareDecoder = true
+                } else {
+                  hasVideoDecodeError = true
+                  isPlaying = false
+                  runCatching { player.pause() }
+                }
               }
             }
           }
@@ -676,8 +735,13 @@ private fun PlayerPageContent(
           }
 
           override fun onPlayerError(error: PlaybackException) {
-            hasVideoDecodeError = true
-            isPlaying = false
+            if (!preferSoftwareDecoder && item.mediaType == MediaType.VIDEO) {
+              resumePositionMs = player.currentPosition.coerceAtLeast(0L)
+              preferSoftwareDecoder = true
+            } else {
+              hasVideoDecodeError = true
+              isPlaying = false
+            }
           }
         }
       player.addListener(listener)
@@ -783,7 +847,7 @@ private fun PlayerPageContent(
         if (isActivePage) {
           AndroidView(
             factory = { ctx ->
-              PlayerView(ctx).apply {
+              (LayoutInflater.from(ctx).inflate(R.layout.nexo_player_view, null, false) as PlayerView).apply {
                 useController = false
                 resizeMode = AspectRatioFrameLayout.RESIZE_MODE_FIT
                 setShowBuffering(PlayerView.SHOW_BUFFERING_NEVER)
@@ -815,7 +879,7 @@ private fun PlayerPageContent(
         if (hasVideoDecodeError && isActivePage) {
           Surface(
             shape = RoundedCornerShape(18.dp),
-            color = Color.Black.copy(alpha = 0.78f),
+            color = Color.Black.copy(alpha = 0.82f),
             modifier =
               Modifier
                 .align(Alignment.Center)
@@ -845,23 +909,49 @@ private fun PlayerPageContent(
                   style = MaterialTheme.typography.labelSmall,
                 )
               }
-              Button(
-                onClick = {
-                  runCatching {
-                    val intent =
-                      Intent(Intent.ACTION_VIEW).apply {
-                        setDataAndType(Uri.parse(item.localUri), "video/mp4")
-                        addFlags(Intent.FLAG_GRANT_READ_URI_PERMISSION or Intent.FLAG_ACTIVITY_NEW_TASK)
-                      }
-                    context.startActivity(Intent.createChooser(intent, item.title))
-                  }
-                },
-                colors = ButtonDefaults.buttonColors(containerColor = colors.primary),
-                modifier = Modifier.testTag("player_open_external_btn"),
+              Row(
+                horizontalArrangement = Arrangement.spacedBy(8.dp),
+                verticalAlignment = Alignment.CenterVertically,
               ) {
-                Icon(Icons.AutoMirrored.Rounded.OpenInNew, contentDescription = null, modifier = Modifier.size(18.dp))
-                Spacer(Modifier.size(6.dp))
-                Text(stringResource(R.string.player_open_external))
+                OutlinedButton(
+                  onClick = {
+                    isVideoTrackSupported = true
+                    hasVideoDecodeError = false
+                    isVideoRendered = false
+                    preferSoftwareDecoder = !preferSoftwareDecoder
+                    decoderRetryNonce++
+                    isPlaying = true
+                  },
+                  modifier = Modifier.testTag("player_retry_decoder_btn"),
+                ) {
+                  Icon(Icons.Rounded.Refresh, contentDescription = null, tint = Color.White, modifier = Modifier.size(16.dp))
+                  Spacer(Modifier.size(6.dp))
+                  Text(
+                    text = stringResource(
+                      if (preferSoftwareDecoder) R.string.player_retry_playback
+                      else R.string.player_try_sw_decoder
+                    ),
+                    color = Color.White,
+                  )
+                }
+                Button(
+                  onClick = {
+                    runCatching {
+                      val intent =
+                        Intent(Intent.ACTION_VIEW).apply {
+                          setDataAndType(Uri.parse(item.localUri), "video/mp4")
+                          addFlags(Intent.FLAG_GRANT_READ_URI_PERMISSION or Intent.FLAG_ACTIVITY_NEW_TASK)
+                        }
+                      context.startActivity(Intent.createChooser(intent, item.title))
+                    }
+                  },
+                  colors = ButtonDefaults.buttonColors(containerColor = colors.primary),
+                  modifier = Modifier.testTag("player_open_external_btn"),
+                ) {
+                  Icon(Icons.AutoMirrored.Rounded.OpenInNew, contentDescription = null, modifier = Modifier.size(18.dp))
+                  Spacer(Modifier.size(6.dp))
+                  Text(stringResource(R.string.player_open_external))
+                }
               }
             }
           }
@@ -970,11 +1060,31 @@ private fun PlayerPageContent(
         Column(
           modifier = Modifier.align(Alignment.BottomCenter).fillMaxWidth().navigationBarsPadding().padding(NexoSpacing.md),
         ) {
-          Text(
-            text = "@${item.channelHandle}",
-            style = MaterialTheme.typography.titleMedium,
-            color = Color.White,
-          )
+          Row(
+            modifier = Modifier.fillMaxWidth(),
+            verticalAlignment = Alignment.CenterVertically,
+            horizontalArrangement = Arrangement.spacedBy(8.dp),
+          ) {
+            Text(
+              text = "@${item.channelHandle}",
+              style = MaterialTheme.typography.titleMedium,
+              color = Color.White,
+            )
+            if (!decodeSpecSummary.isNullOrBlank() && item.mediaType == MediaType.VIDEO) {
+              Surface(
+                shape = RoundedCornerShape(6.dp),
+                color = Color.White.copy(alpha = 0.16f),
+              ) {
+                Text(
+                  text = decodeSpecSummary.orEmpty(),
+                  style = MaterialTheme.typography.labelSmall,
+                  color = Color.White.copy(alpha = 0.9f),
+                  maxLines = 1,
+                  modifier = Modifier.padding(horizontal = 6.dp, vertical = 2.dp),
+                )
+              }
+            }
+          }
           Text(
             text = "${item.title} • ${formatFileBytes(item.fileSizeBytes)}",
             style = MaterialTheme.typography.bodyMedium,
@@ -1004,14 +1114,45 @@ private fun PlayerPageContent(
                 style = MaterialTheme.typography.labelSmall,
                 color = Color.White,
               )
-              Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+              Row(horizontalArrangement = Arrangement.spacedBy(6.dp)) {
+                if (item.mediaType == MediaType.VIDEO) {
+                  Surface(
+                    modifier =
+                      Modifier
+                        .clickable {
+                          onControlsInteracted()
+                          resumePositionMs = (exoPlayer?.currentPosition ?: positionMs).coerceAtLeast(0L)
+                          hasVideoDecodeError = false
+                          isVideoRendered = false
+                          preferSoftwareDecoder = !preferSoftwareDecoder
+                          decoderRetryNonce++
+                        }
+                        .testTag("player_decoder_mode_btn"),
+                    shape = RoundedCornerShape(10.dp),
+                    color = if (preferSoftwareDecoder) colors.infoCyan.copy(alpha = 0.72f) else Color.White.copy(alpha = 0.18f),
+                  ) {
+                    Row(
+                      modifier = Modifier.padding(horizontal = 9.dp, vertical = 6.dp),
+                      verticalAlignment = Alignment.CenterVertically,
+                      horizontalArrangement = Arrangement.spacedBy(4.dp),
+                    ) {
+                      Icon(Icons.Rounded.Memory, contentDescription = null, tint = Color.White, modifier = Modifier.size(15.dp))
+                      Text(
+                        text = if (preferSoftwareDecoder) "SW" else "HW",
+                        style = MaterialTheme.typography.labelSmall,
+                        fontWeight = FontWeight.SemiBold,
+                        color = Color.White,
+                      )
+                    }
+                  }
+                }
                 Surface(
                   modifier = Modifier.clickable(onClick = onCycleSpeed).testTag("player_speed_btn"),
                   shape = RoundedCornerShape(10.dp),
                   color = Color.White.copy(alpha = 0.18f),
                 ) {
                   Row(
-                    modifier = Modifier.padding(horizontal = 10.dp, vertical = 6.dp),
+                    modifier = Modifier.padding(horizontal = 9.dp, vertical = 6.dp),
                     verticalAlignment = Alignment.CenterVertically,
                     horizontalArrangement = Arrangement.spacedBy(4.dp),
                   ) {
@@ -1025,7 +1166,7 @@ private fun PlayerPageContent(
                   color = if (autoAdvance) colors.primary.copy(alpha = 0.7f) else Color.White.copy(alpha = 0.18f),
                 ) {
                   Row(
-                    modifier = Modifier.padding(horizontal = 10.dp, vertical = 6.dp),
+                    modifier = Modifier.padding(horizontal = 9.dp, vertical = 6.dp),
                     verticalAlignment = Alignment.CenterVertically,
                     horizontalArrangement = Arrangement.spacedBy(4.dp),
                   ) {
@@ -1172,3 +1313,23 @@ private fun isHdrVideoFormat(mime: String, format: MediaFormat): Boolean {
   }
   return false
 }
+
+@OptIn(UnstableApi::class)
+private val SoftwareFirstMediaCodecSelector =
+  MediaCodecSelector { mimeType, requiresSecureDecoder, requiresTunnelingDecoder ->
+    val defaults =
+      MediaCodecSelector.DEFAULT.getDecoderInfos(
+        mimeType,
+        requiresSecureDecoder,
+        requiresTunnelingDecoder,
+      )
+    val software =
+      defaults.filter { info ->
+        info.softwareOnly ||
+          !info.hardwareAccelerated ||
+          !DeviceCodecSupport.isHardwareAcceleratedCodecName(info.name)
+      }
+    val hardware = defaults.filterNot { it in software }
+    if (software.isNotEmpty()) software + hardware else defaults
+  }
+

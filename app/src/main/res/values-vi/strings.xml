@@ -121,6 +121,8 @@
     <string name="player_slide_counter">%1$d / %2$d</string>
     <string name="player_video_decode_error">Thiết bị không thể hiển thị định dạng video này trong trình phát tích hợp.</string>
     <string name="player_open_external">Mở bằng trình phát khác</string>
+    <string name="player_try_sw_decoder">Chuyển bộ giải mã phần mềm</string>
+    <string name="player_retry_playback">Thử phát lại</string>
     <string name="storage_title">Quản lý dung lượng</string>
     <string name="storage_total_used">Tổng đã tải</string>
     <string name="storage_total_files">Số lượng file</string>
@@ -268,24 +270,24 @@
     <string name="settings_folder_updated">Đã đổi thư mục lưu sang: %1$s</string>
     <string name="settings_folder_reset">Đã khôi phục thư mục lưu mặc định</string>
 
-    <!-- Chọn chất lượng từng video (4K / 120fps / Preset) -->
-    <string name="quality_preset_title">Chất lượng video mặc định</string>
-    <string name="quality_preset_best_short">Tốt nhất</string>
+    <!-- Chọn chất lượng theo video -->
+    <string name="quality_preset_title">Quy tắc chất lượng mặc định</string>
+    <string name="quality_preset_best_short">Tối đa</string>
     <string name="quality_preset_1080p_short">1080p</string>
     <string name="quality_preset_720p_short">720p</string>
     <string name="quality_preset_sd_short">SD</string>
-    <string name="quality_preset_best">Tốt nhất (4K / 120fps)</string>
+    <string name="quality_preset_best">Cao nhất theo từng video</string>
     <string name="quality_preset_1080p">Full HD (1080p)</string>
     <string name="quality_preset_720p">HD (720p)</string>
     <string name="quality_preset_sd">Tiết kiệm dung lượng (SD)</string>
-    <string name="quality_preset_best_desc">Ưu tiên 4K / 2K &amp; FPS cao nhất</string>
+    <string name="quality_preset_best_desc">Tự khớp mức cao nhất của video (720p–4K)</string>
     <string name="quality_preset_1080p_desc">Nét chuẩn, cân bằng dung lượng</string>
     <string name="quality_preset_720p_desc">Tải nhanh, rõ đẹp trên điện thoại</string>
     <string name="quality_preset_sd_desc">480p–540p • Tiết kiệm data &amp; bộ nhớ</string>
     <string name="quality_sheet_title">Chọn chất lượng video</string>
-    <string name="quality_probing_streams">Đang kiểm tra các luồng 4K / 120fps / HD…</string>
-    <string name="quality_native_hint">Danh sách hiện tại chỉ có luồng web API (HD/SD). Nạp trang gốc TikTok/Douyin để lấy đủ luồng 4K, 1080p hoặc 120fps.</string>
-    <string name="quality_load_native_browser">Nạp luồng gốc 4K / 120fps</string>
+    <string name="quality_probing_streams">Đang kiểm tra các luồng có sẵn của video…</string>
+    <string name="quality_native_hint">Danh sách hiện tại chỉ có luồng web API (HD/SD). Nạp trang gốc TikTok/Douyin để lấy đủ luồng gốc.</string>
+    <string name="quality_load_native_browser">Nạp danh sách luồng gốc</string>
     <string name="quality_no_streams_yet">Chưa tìm thấy luồng video khả dụng cho mục này.</string>
     <string name="quality_apply_choice">Áp dụng</string>
     <string name="quality_download_now">Tải ngay</string>
@@ -293,13 +295,19 @@
     <string name="batch_quality_title">Chất lượng tải xuống</string>
     <string name="batch_quality_subtitle">Đã chọn %1$d mục • Chạm video để chỉnh riêng</string>
     <string name="batch_quality_default_subtitle">Áp dụng cho video mới quét và tải xuống</string>
+    <string name="batch_quality_detected_title">Chất lượng tìm thấy trên %1$d video</string>
+    <string name="batch_quality_probing_count">Đang dò luồng thực tế (%1$d video còn lại)…</string>
+    <string name="batch_quality_best_per_video">Cao nhất mỗi video</string>
+    <string name="batch_quality_prefer_compatible">Ưu tiên H.264 dễ phát</string>
+    <string name="batch_quality_prefer_compatible_desc">Tránh HEVC/AV1 dễ gây đen màn hình trên một số máy</string>
     <string name="batch_quality_per_video_hint">Chạm một video bên dưới để chọn độ phân giải, FPS hoặc codec riêng:</string>
     <string name="batch_quality_customized">Đã tùy chỉnh chất lượng riêng</string>
-    <string name="batch_quality_using_preset">Theo cấu hình mặc định</string>
+    <string name="batch_quality_using_preset">Theo quy tắc mặc định</string>
     <string name="batch_quality_reset_custom">Đặt lại %1$d tùy chỉnh</string>
     <string name="batch_quality_download_count">Tải %1$d mục</string>
     <string name="batch_quality_photo_label">Bộ ảnh</string>
     <string name="quality_choose_short">Chất lượng</string>
+    <string name="quality_per_video_chip">Theo video</string>
     <string name="quality_custom_count_short">%1$d tùy chỉnh</string>
     <string name="quality_filter_all">Tất cả (%1$d)</string>
     <string name="quality_tier_4k">4K</string>
@@ -309,6 +317,7 @@
     <string name="quality_tier_sd">SD</string>
     <string name="quality_badge_best">Tốt nhất</string>
     <string name="quality_badge_recommended">Khuyên dùng</string>
+    <string name="quality_badge_compatible">H.264 Dễ phát</string>
     <string name="quality_badge_compact">Nhẹ hơn</string>
     <string name="quality_badge_data_saver">Tiết kiệm</string>
     <string name="quality_streams_count">%1$d luồng</string>

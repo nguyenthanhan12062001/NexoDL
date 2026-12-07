@@ -78,6 +78,7 @@ class NexoRepository(
     audioMode: AudioMode,
     qualityPreset: VideoQualityPreset = if (preferHd) VideoQualityPreset.BEST_AVAILABLE else VideoQualityPreset.SD_DATA_SAVER,
     selectedQualityByPostId: Map<String, VideoQualityOption> = emptyMap(),
+    preferUniversalCodec: Boolean = false,
   ): Int {
     if (posts.isEmpty()) return 0
     val baseOrder = System.currentTimeMillis()
@@ -85,16 +86,38 @@ class NexoRepository(
       posts.mapIndexed { idx, post ->
         val chosen =
           selectedQualityByPostId[post.externalId]
-            ?: VideoQualitySelector.pickByPreset(post.qualityOptions, qualityPreset)
-        val effectivePreferHd = chosen != null && chosen.shortSide >= 720 || preferHd
+            ?: VideoQualitySelector.pickByPreset(
+              options = post.qualityOptions,
+              preset = qualityPreset,
+              preferUniversalCodec = preferUniversalCodec,
+            )
+        val effectivePreferHd =
+          when {
+            chosen != null -> chosen.shortSide >= 720 || chosen.shortSide == 0 && preferHd
+            qualityPreset == VideoQualityPreset.SD_DATA_SAVER -> false
+            else -> preferHd || qualityPreset != VideoQualityPreset.SD_DATA_SAVER
+          }
         val hdUrl = chosen?.url?.takeIf { it.isNotBlank() } ?: post.downloadUrlHd
         val sdUrl = post.downloadUrlSd.ifBlank { hdUrl }
+        val fallbackTargetShortSide =
+          when (qualityPreset) {
+            VideoQualityPreset.HD_1080P -> 1080
+            VideoQualityPreset.HD_720P -> 720
+            VideoQualityPreset.SD_DATA_SAVER -> 540
+            VideoQualityPreset.BEST_AVAILABLE -> 0
+          }
         val qualityLabel =
           when {
             post.mediaType == MediaType.PHOTO_SLIDE -> "HD"
             audioMode == AudioMode.MP3_ONLY -> "MP3"
             chosen != null -> chosen.shortBadgeText
-            else -> if (preferHd) "HD" else "SD"
+            else ->
+              when (qualityPreset) {
+                VideoQualityPreset.BEST_AVAILABLE -> "MAX"
+                VideoQualityPreset.HD_1080P -> "1080p"
+                VideoQualityPreset.HD_720P -> "720p"
+                VideoQualityPreset.SD_DATA_SAVER -> "SD"
+              }
           }
         DownloadTaskEntity(
           id = "${post.platform.id}:${post.externalId}",
@@ -119,9 +142,9 @@ class NexoRepository(
           preferHd = effectivePreferHd,
           audioMode = audioMode,
           selectedQualityLabel = qualityLabel,
-          targetShortSide = chosen?.shortSide ?: 0,
+          targetShortSide = chosen?.shortSide ?: fallbackTargetShortSide,
           targetFps = chosen?.fps ?: 0,
-          targetCodec = chosen?.codec.orEmpty(),
+          targetCodec = chosen?.codec?.takeIf { it.isNotBlank() } ?: if (preferUniversalCodec) "H.264" else "",
           fallbackUrlsJoined = chosen?.fallbackUrls?.joinToString("\n").orEmpty(),
         )
       }

@@ -107,6 +107,10 @@ object DeviceCodecSupport {
     if (entries.isEmpty()) {
       return false
     }
+    val maxDim = maxOf(width, height)
+    val minDim = minOf(width, height)
+    val isStandardSdr = !isTenBitHdr && maxDim <= 1980 && minDim <= 1150
+
     return entries.any { entry ->
       if (isTenBitHdr && !entry.supportsTenBitProfile) {
         return@any false
@@ -116,8 +120,8 @@ object DeviceCodecSupport {
         if (caps == null) {
           val maxSide = maxOf(entry.maxWidth, entry.maxHeight)
           val minSide = minOf(entry.maxWidth, entry.maxHeight)
-          maxSide >= maxOf(width, height) && minSide >= minOf(width, height)
-        } else if (fps > 1f) {
+          maxSide >= maxDim && minSide >= minDim
+        } else if (fps > 1f && !isStandardSdr) {
           val rate = fps.toDouble()
           caps.areSizeAndRateSupported(width, height, rate) ||
             caps.areSizeAndRateSupported(height, width, rate)
@@ -128,7 +132,8 @@ object DeviceCodecSupport {
         return@any false
       }
       if (
-        mediaFormat != null &&
+        !isStandardSdr &&
+          mediaFormat != null &&
           entry.codecCaps != null &&
           mediaFormat.containsKey(android.media.MediaFormat.KEY_LEVEL)
       ) {
@@ -140,6 +145,13 @@ object DeviceCodecSupport {
       }
       true
     }
+  }
+
+  fun isHardwareAcceleratedCodecName(codecName: String): Boolean {
+    val lower = codecName.lowercase()
+    return !lower.startsWith("omx.google.") &&
+      !lower.startsWith("c2.android.") &&
+      !lower.contains(".sw.")
   }
 
   private fun mimeForCodec(codec: String): String =

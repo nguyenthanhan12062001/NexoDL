@@ -41,10 +41,16 @@ import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.ModalBottomSheet
 import androidx.compose.material3.OutlinedButton
 import androidx.compose.material3.Surface
+import androidx.compose.material3.SwipeToDismissBox
+import androidx.compose.material3.SwipeToDismissBoxValue
 import androidx.compose.material3.Text
 import androidx.compose.material3.minimumInteractiveComponentSize
+import androidx.compose.material3.rememberSwipeToDismissBoxState
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.LaunchedEffect
+import androidx.compose.runtime.key
 import androidx.compose.ui.Alignment
+import kotlinx.coroutines.delay
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.testTag
@@ -62,16 +68,25 @@ import com.example.extractor.LogLevel
 import com.example.ui.theme.NexoSpacing
 import com.example.ui.theme.NexoTheme
 
+@OptIn(ExperimentalMaterial3Api::class)
 @Composable
 fun LiveActivityDock(
   banner: LiveActivityBannerState,
   onOpenLog: () -> Unit,
   onStop: () -> Unit,
   onRetry: () -> Unit,
+  onDismiss: () -> Unit = {},
   modifier: Modifier = Modifier,
 ) {
   val colors = NexoTheme.colors
   val visible = banner.mode != LiveActivityMode.IDLE
+
+  LaunchedEffect(banner.mode, banner.title, banner.subtitle) {
+    if (banner.mode == LiveActivityMode.ERROR) {
+      delay(5_000L)
+      onDismiss()
+    }
+  }
 
   AnimatedVisibility(
     visible = visible,
@@ -91,89 +106,114 @@ fun LiveActivityDock(
         LiveActivityMode.WAITING_NETWORK -> Icons.Rounded.WifiOff
         else -> Icons.Rounded.Bolt
       }
+    val canDismissBySwipe =
+      banner.mode == LiveActivityMode.ERROR ||
+        banner.mode == LiveActivityMode.WAITING_NETWORK ||
+        banner.mode == LiveActivityMode.CAPTCHA_REQUIRED
 
-    Surface(
-      modifier =
-        Modifier
-          .fillMaxWidth()
-          .padding(horizontal = NexoSpacing.md, vertical = 4.dp)
-          .semantics { liveRegion = LiveRegionMode.Polite }
-          .clickable(onClick = onOpenLog)
-          .testTag("live_activity_dock"),
-      shape = RoundedCornerShape(10.dp),
-      color = colors.surfaceElevated,
-      border = BorderStroke(1.dp, accent.copy(alpha = 0.55f)),
-    ) {
-      Column {
-        Row(
-          modifier = Modifier.padding(horizontal = 12.dp, vertical = 8.dp),
-          verticalAlignment = Alignment.CenterVertically,
-          horizontalArrangement = Arrangement.spacedBy(8.dp),
+    key(banner.mode, banner.title, banner.subtitle) {
+      val dismissState =
+        rememberSwipeToDismissBoxState(
+          confirmValueChange = { target ->
+            if (canDismissBySwipe && target != SwipeToDismissBoxValue.Settled) {
+              onDismiss()
+              true
+            } else {
+              false
+            }
+          }
+        )
+
+      SwipeToDismissBox(
+        state = dismissState,
+        enableDismissFromStartToEnd = canDismissBySwipe,
+        enableDismissFromEndToStart = canDismissBySwipe,
+        backgroundContent = {},
+      ) {
+        Surface(
+          modifier =
+            Modifier
+              .fillMaxWidth()
+              .padding(horizontal = NexoSpacing.md, vertical = 4.dp)
+              .semantics { liveRegion = LiveRegionMode.Polite }
+              .clickable(onClick = onOpenLog)
+              .testTag("live_activity_dock"),
+          shape = RoundedCornerShape(10.dp),
+          color = colors.surfaceElevated,
+          border = BorderStroke(1.dp, accent.copy(alpha = 0.55f)),
         ) {
-          Icon(
-            imageVector = leadingIcon,
-            contentDescription = null,
-            tint = accent,
-            modifier = Modifier.size(18.dp),
-          )
-          Column(modifier = Modifier.weight(1f)) {
-            Text(
-              text = banner.title,
-              style = MaterialTheme.typography.labelLarge,
-              color = colors.textPrimary,
-              maxLines = 1,
-              overflow = TextOverflow.Ellipsis,
-            )
-            if (banner.subtitle.isNotBlank()) {
-              Text(
-                text = banner.subtitle,
-                style = MaterialTheme.typography.labelSmall,
-                color = colors.textSecondary,
-                maxLines = 1,
-                overflow = TextOverflow.Ellipsis,
-              )
-            }
-          }
-          if (banner.canStop) {
-            IconButton(
-              onClick = onStop,
-              modifier = Modifier.minimumInteractiveComponentSize().size(36.dp).testTag("live_dock_stop"),
+          Column {
+            Row(
+              modifier = Modifier.padding(horizontal = 12.dp, vertical = 8.dp),
+              verticalAlignment = Alignment.CenterVertically,
+              horizontalArrangement = Arrangement.spacedBy(8.dp),
             ) {
               Icon(
-                imageVector = Icons.Rounded.Stop,
-                contentDescription = stringResource(R.string.action_stop),
-                tint = colors.errorCoral,
-                modifier = Modifier.size(18.dp),
-              )
-            }
-          }
-          if (banner.canRetry) {
-            IconButton(
-              onClick = onRetry,
-              modifier = Modifier.minimumInteractiveComponentSize().size(36.dp).testTag("live_dock_retry"),
-            ) {
-              Icon(
-                imageVector = Icons.Rounded.Refresh,
-                contentDescription = stringResource(R.string.action_retry),
+                imageVector = leadingIcon,
+                contentDescription = null,
                 tint = accent,
                 modifier = Modifier.size(18.dp),
               )
+              Column(modifier = Modifier.weight(1f)) {
+                Text(
+                  text = banner.title,
+                  style = MaterialTheme.typography.labelLarge,
+                  color = colors.textPrimary,
+                  maxLines = 1,
+                  overflow = TextOverflow.Ellipsis,
+                )
+                if (banner.subtitle.isNotBlank()) {
+                  Text(
+                    text = banner.subtitle,
+                    style = MaterialTheme.typography.labelSmall,
+                    color = colors.textSecondary,
+                    maxLines = 1,
+                    overflow = TextOverflow.Ellipsis,
+                  )
+                }
+              }
+              if (banner.canStop) {
+                IconButton(
+                  onClick = onStop,
+                  modifier = Modifier.minimumInteractiveComponentSize().size(36.dp).testTag("live_dock_stop"),
+                ) {
+                  Icon(
+                    imageVector = Icons.Rounded.Stop,
+                    contentDescription = stringResource(R.string.action_stop),
+                    tint = colors.errorCoral,
+                    modifier = Modifier.size(18.dp),
+                  )
+                }
+              }
+              if (banner.canRetry) {
+                IconButton(
+                  onClick = onRetry,
+                  modifier = Modifier.minimumInteractiveComponentSize().size(36.dp).testTag("live_dock_retry"),
+                ) {
+                  Icon(
+                    imageVector = Icons.Rounded.Refresh,
+                    contentDescription = stringResource(R.string.action_retry),
+                    tint = accent,
+                    modifier = Modifier.size(18.dp),
+                  )
+                }
+              }
+            }
+            if (banner.progressFraction != null) {
+              LinearProgressIndicator(
+                progress = { banner.progressFraction.coerceIn(0f, 1f) },
+                modifier = Modifier.fillMaxWidth().height(2.dp),
+                color = accent,
+                trackColor = colors.surfaceVariant,
+              )
+            } else if (banner.mode == LiveActivityMode.SCANNING) {
+              LinearProgressIndicator(
+                modifier = Modifier.fillMaxWidth().height(2.dp),
+                color = accent,
+                trackColor = colors.surfaceVariant,
+              )
             }
           }
-        }
-        if (banner.progressFraction != null) {
-          LinearProgressIndicator(
-            progress = { banner.progressFraction.coerceIn(0f, 1f) },
-            modifier = Modifier.fillMaxWidth().height(2.dp),
-            color = accent,
-            trackColor = colors.surfaceVariant,
-          )
-        } else if (banner.mode == LiveActivityMode.SCANNING) {
-          LinearProgressIndicator(
-            modifier = Modifier.fillMaxWidth().height(2.dp),
-            color = accent,
-            trackColor = colors.surfaceVariant,
-          )
         }
       }
     }

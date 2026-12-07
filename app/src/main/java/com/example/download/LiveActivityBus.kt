@@ -45,6 +45,9 @@ class LiveActivityBus {
   private val _banner = MutableStateFlow(LiveActivityBannerState())
   val banner: StateFlow<LiveActivityBannerState> = _banner.asStateFlow()
 
+  @Volatile
+  private var dismissedErrorKey: String? = null
+
   fun log(level: LogLevel, message: String) {
     val formattedTime = synchronized(timeFormat) { timeFormat.format(Date()) }
     val entry =
@@ -58,10 +61,28 @@ class LiveActivityBus {
   }
 
   fun updateBanner(state: LiveActivityBannerState) {
-    _banner.value = state
+    if (state.mode == LiveActivityMode.ERROR) {
+      val key = "${state.title}|${state.subtitle}"
+      if (key == dismissedErrorKey) return
+      _banner.value = state
+    } else {
+      if (state.mode != LiveActivityMode.IDLE) {
+        dismissedErrorKey = null
+      }
+      _banner.value = state
+    }
+  }
+
+  fun dismissErrorBanner() {
+    val current = _banner.value
+    if (current.mode == LiveActivityMode.ERROR) {
+      dismissedErrorKey = "${current.title}|${current.subtitle}"
+    }
+    _banner.value = LiveActivityBannerState()
   }
 
   fun clearBanner() {
+    dismissedErrorKey = null
     _banner.value = LiveActivityBannerState()
   }
 

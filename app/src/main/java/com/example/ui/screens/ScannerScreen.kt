@@ -17,9 +17,11 @@ import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.aspectRatio
+import androidx.compose.foundation.layout.defaultMinSize
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
+import androidx.compose.foundation.layout.offset
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
@@ -53,8 +55,6 @@ import androidx.compose.material.icons.rounded.Verified
 import androidx.compose.material.icons.rounded.ViewAgenda
 import androidx.compose.material.icons.rounded.ViewComfy
 import androidx.compose.material.icons.rounded.Visibility
-import androidx.compose.material3.Badge
-import androidx.compose.material3.BadgedBox
 import androidx.compose.material3.Button
 import androidx.compose.material3.ButtonDefaults
 import androidx.compose.material3.CircularProgressIndicator
@@ -65,10 +65,16 @@ import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.OutlinedTextField
 import androidx.compose.material3.OutlinedTextFieldDefaults
 import androidx.compose.material3.Surface
+import androidx.compose.material3.SwipeToDismissBox
+import androidx.compose.material3.SwipeToDismissBoxValue
 import androidx.compose.material3.Text
 import androidx.compose.material3.minimumInteractiveComponentSize
+import androidx.compose.material3.rememberSwipeToDismissBoxState
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.LaunchedEffect
+import androidx.compose.runtime.key
 import androidx.compose.runtime.remember
+import kotlinx.coroutines.delay
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
@@ -140,6 +146,7 @@ fun ScannerScreen(
   onOpenBatchQualitySheet: () -> Unit = {},
   onDownloadSelected: () -> Unit,
   onOpenDownloads: () -> Unit = {},
+  onDismissError: () -> Unit = {},
   onReportSearchBounds: (Rect) -> Unit,
   modifier: Modifier = Modifier,
 ) {
@@ -195,17 +202,9 @@ fun ScannerScreen(
           }
         }
 
-        BadgedBox(
-          badge = {
-            if (activeQueueCount > 0) {
-              Badge(
-                containerColor = colors.primary,
-                contentColor = colors.onPrimary,
-              ) {
-                Text("$activeQueueCount", style = MaterialTheme.typography.labelSmall)
-              }
-            }
-          }
+        Box(
+          modifier = Modifier.padding(top = 4.dp, end = 4.dp),
+          contentAlignment = Alignment.TopEnd,
         ) {
           Surface(
             onClick = onOpenDownloads,
@@ -228,6 +227,32 @@ fun ScannerScreen(
               tint = if (activeQueueCount > 0) colors.primary else colors.textPrimary,
               modifier = Modifier.padding(10.dp),
             )
+          }
+
+          if (activeQueueCount > 0) {
+            Surface(
+              shape = CircleShape,
+              color = colors.primary,
+              border = BorderStroke(1.5.dp, colors.background),
+              modifier =
+                Modifier
+                  .offset(x = 6.dp, y = (-6).dp)
+                  .defaultMinSize(minWidth = 20.dp, minHeight = 20.dp)
+                  .testTag("scan_downloads_count_badge"),
+            ) {
+              Box(
+                contentAlignment = Alignment.Center,
+                modifier = Modifier.padding(horizontal = 5.dp, vertical = 1.dp),
+              ) {
+                Text(
+                  text = activeQueueCount.toString(),
+                  style = MaterialTheme.typography.labelSmall,
+                  fontWeight = FontWeight.Bold,
+                  color = colors.onPrimary,
+                  maxLines = 1,
+                )
+              }
+            }
           }
         }
       }
@@ -465,12 +490,52 @@ fun ScannerScreen(
             }
           }
 
-          if (!state.errorMessage.isNullOrBlank()) {
-            Text(
-              text = state.errorMessage,
-              style = MaterialTheme.typography.bodyMedium,
-              color = colors.errorCoral,
-            )
+          LaunchedEffect(state.errorMessage) {
+            if (!state.errorMessage.isNullOrBlank()) {
+              delay(6_000L)
+              onDismissError()
+            }
+          }
+
+          AnimatedVisibility(
+            visible = !state.errorMessage.isNullOrBlank(),
+            enter = fadeIn(),
+            exit = fadeOut(),
+          ) {
+            val errMsg = state.errorMessage.orEmpty()
+            key(errMsg) {
+              val errDismissState =
+                rememberSwipeToDismissBoxState(
+                  confirmValueChange = { target ->
+                    if (target != SwipeToDismissBoxValue.Settled) {
+                      onDismissError()
+                      true
+                    } else {
+                      false
+                    }
+                  }
+                )
+              SwipeToDismissBox(
+                state = errDismissState,
+                enableDismissFromStartToEnd = true,
+                enableDismissFromEndToStart = true,
+                backgroundContent = {},
+              ) {
+                Surface(
+                  modifier = Modifier.fillMaxWidth().testTag("scan_error_banner"),
+                  shape = RoundedCornerShape(6.dp),
+                  color = colors.errorCoral.copy(alpha = 0.12f),
+                  border = BorderStroke(1.dp, colors.errorCoral.copy(alpha = 0.4f)),
+                ) {
+                  Text(
+                    text = errMsg,
+                    style = MaterialTheme.typography.bodyMedium,
+                    color = colors.errorCoral,
+                    modifier = Modifier.padding(horizontal = 10.dp, vertical = 6.dp),
+                  )
+                }
+              }
+            }
           }
         }
       }
@@ -529,6 +594,7 @@ fun ScannerScreen(
                 SelectionToolbar(
                   viewMode = viewMode,
                   selectedCount = state.selectedIds.size,
+                  qualityChipLabel = resolveToolbarQualityLabel(state, defaultQualityPreset),
                   defaultQualityPreset = defaultQualityPreset,
                   onOpenBatchQualitySheet = onOpenBatchQualitySheet,
                   onSelectAll = {
@@ -558,7 +624,12 @@ fun ScannerScreen(
             ) { post ->
               val customQuality = state.selectedQualityByPostId[post.externalId]
               val resolvedQuality =
-                customQuality ?: VideoQualitySelector.pickByPreset(post.qualityOptions, defaultQualityPreset)
+                customQuality
+                  ?: VideoQualitySelector.pickByPreset(
+                    options = post.qualityOptions,
+                    preset = defaultQualityPreset,
+                    preferUniversalCodec = state.preferUniversalCodec,
+                  )
               VideoListRow(
                 post = post,
                 isSelected = state.selectedIds.contains(post.externalId),
@@ -596,6 +667,7 @@ fun ScannerScreen(
                 SelectionToolbar(
                   viewMode = viewMode,
                   selectedCount = state.selectedIds.size,
+                  qualityChipLabel = resolveToolbarQualityLabel(state, defaultQualityPreset),
                   defaultQualityPreset = defaultQualityPreset,
                   onOpenBatchQualitySheet = onOpenBatchQualitySheet,
                   onSelectAll = {
@@ -625,7 +697,12 @@ fun ScannerScreen(
             ) { post ->
               val customQuality = state.selectedQualityByPostId[post.externalId]
               val resolvedQuality =
-                customQuality ?: VideoQualitySelector.pickByPreset(post.qualityOptions, defaultQualityPreset)
+                customQuality
+                  ?: VideoQualitySelector.pickByPreset(
+                    options = post.qualityOptions,
+                    preset = defaultQualityPreset,
+                    preferUniversalCodec = state.preferUniversalCodec,
+                  )
               VideoGridCard(
                 post = post,
                 compact = cols == 3,
@@ -652,13 +729,17 @@ fun ScannerScreen(
       val selectedVideos = state.videos.filter { state.selectedIds.contains(it.externalId) }
       val singleVideo = selectedVideos.singleOrNull()?.takeIf { it.mediaType == MediaType.VIDEO }
       val totalEstimatedBytes =
-        remember(selectedVideos, state.selectedQualityByPostId, defaultQualityPreset) {
+        remember(selectedVideos, state.selectedQualityByPostId, defaultQualityPreset, state.preferUniversalCodec) {
           var sum = 0L
           selectedVideos.forEach { post ->
             if (post.mediaType == MediaType.VIDEO) {
               val opt =
                 state.selectedQualityByPostId[post.externalId]
-                  ?: VideoQualitySelector.pickByPreset(post.qualityOptions, defaultQualityPreset)
+                  ?: VideoQualitySelector.pickByPreset(
+                    options = post.qualityOptions,
+                    preset = defaultQualityPreset,
+                    preferUniversalCodec = state.preferUniversalCodec,
+                  )
               if (opt != null) {
                 sum += opt.effectiveSizeBytes(post.durationSec).first
               }
@@ -670,14 +751,30 @@ fun ScannerScreen(
         if (singleVideo != null) {
           val resolved =
             state.selectedQualityByPostId[singleVideo.externalId]
-              ?: VideoQualitySelector.pickByPreset(singleVideo.qualityOptions, defaultQualityPreset)
+              ?: VideoQualitySelector.pickByPreset(
+                options = singleVideo.qualityOptions,
+                preset = defaultQualityPreset,
+                preferUniversalCodec = state.preferUniversalCodec,
+              )
           resolved?.shortBadgeText ?: defaultQualityPreset.localizedShortLabel()
         } else {
+          val resolvedLabels =
+            selectedVideos
+              .filter { it.mediaType == MediaType.VIDEO }
+              .mapNotNull { post ->
+                (state.selectedQualityByPostId[post.externalId]
+                  ?: VideoQualitySelector.pickByPreset(
+                    options = post.qualityOptions,
+                    preset = defaultQualityPreset,
+                    preferUniversalCodec = state.preferUniversalCodec,
+                  ))?.shortBadgeText
+              }
+              .distinct()
           val customCount = selectedVideos.count { state.selectedQualityByPostId.containsKey(it.externalId) }
-          if (customCount > 0) {
-            stringResource(R.string.quality_custom_count_short, customCount)
-          } else {
-            defaultQualityPreset.localizedShortLabel()
+          when {
+            resolvedLabels.size == 1 -> resolvedLabels.first()
+            customCount > 0 -> stringResource(R.string.quality_custom_count_short, customCount)
+            else -> stringResource(R.string.quality_per_video_chip)
           }
         }
 
@@ -876,9 +973,39 @@ private fun ProfileSummaryCard(
 }
 
 @Composable
+private fun resolveToolbarQualityLabel(
+  state: com.example.ui.ScannerUiState,
+  defaultQualityPreset: VideoQualityPreset,
+): String {
+  val selectedVideos =
+    state.videos.filter { state.selectedIds.contains(it.externalId) && it.mediaType == MediaType.VIDEO }
+  if (selectedVideos.isNotEmpty()) {
+    val customCount = selectedVideos.count { state.selectedQualityByPostId.containsKey(it.externalId) }
+    val resolvedBadges =
+      selectedVideos
+        .mapNotNull { post ->
+          (state.selectedQualityByPostId[post.externalId]
+            ?: VideoQualitySelector.pickByPreset(
+              options = post.qualityOptions,
+              preset = defaultQualityPreset,
+              preferUniversalCodec = state.preferUniversalCodec,
+            ))?.shortBadgeText
+        }
+        .distinct()
+    return when {
+      resolvedBadges.size == 1 -> resolvedBadges.first()
+      customCount > 0 -> stringResource(R.string.quality_custom_count_short, customCount)
+      else -> stringResource(R.string.quality_per_video_chip)
+    }
+  }
+  return defaultQualityPreset.localizedShortLabel()
+}
+
+@Composable
 private fun SelectionToolbar(
   viewMode: ViewLayoutMode,
   selectedCount: Int,
+  qualityChipLabel: String,
   defaultQualityPreset: VideoQualityPreset = VideoQualityPreset.BEST_AVAILABLE,
   onOpenBatchQualitySheet: () -> Unit = {},
   onSelectAll: () -> Unit,
@@ -900,7 +1027,7 @@ private fun SelectionToolbar(
       verticalAlignment = Alignment.CenterVertically,
     ) {
       SwissToolChip(
-        label = "${defaultQualityPreset.localizedShortLabel()} ▾",
+        label = "$qualityChipLabel ▾",
         icon = Icons.Rounded.HighQuality,
         tint = presetAccent,
         highlighted = true,

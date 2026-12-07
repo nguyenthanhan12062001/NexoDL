@@ -32,6 +32,7 @@ import com.example.download.LiveActivityBannerState
 import com.example.download.LiveActivityBus
 import com.example.download.LiveActivityMode
 import com.example.download.MediaStorageHelper
+import com.example.extractor.DynamicQualityBucket
 import com.example.extractor.ErrorKind
 import com.example.extractor.ExtractorRegistry
 import com.example.extractor.LogLevel
@@ -48,6 +49,9 @@ import com.example.sync.ChannelRuleFilter
 import com.example.sync.ChannelSyncScheduler
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.Job
+import kotlinx.coroutines.async
+import kotlinx.coroutines.awaitAll
+import kotlinx.coroutines.coroutineScope
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.SharingStarted
 import kotlinx.coroutines.flow.StateFlow
@@ -58,6 +62,8 @@ import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.flow.stateIn
 import kotlinx.coroutines.flow.update
 import kotlinx.coroutines.launch
+import kotlinx.coroutines.sync.Semaphore
+import kotlinx.coroutines.sync.withPermit
 import kotlinx.coroutines.withContext
 
 enum class MainTab(val route: String) {
@@ -95,6 +101,8 @@ data class ScannerUiState(
   val probingQualityPostIds: Set<String> = emptySet(),
   val activeQualitySheetPostId: String? = null,
   val showBatchQualitySheet: Boolean = false,
+  val preferUniversalCodec: Boolean = false,
+  val activeBatchBucketKey: String? = null,
   val errorMessage: String? = null,
   val lastResumeCursor: String = "0",
 )
@@ -244,6 +252,7 @@ class NexoViewModel(
       .stateIn(viewModelScope, SharingStarted.WhileSubscribed(5000), StorageOverviewState())
 
   private var scanJob: Job? = null
+  private var batchProbeJob: Job? = null
 
   fun selectTab(tab: MainTab) {
     _showDownloadsScreen.value = false
@@ -256,6 +265,14 @@ class NexoViewModel(
 
   fun closeDownloadsScreen() {
     _showDownloadsScreen.value = false
+  }
+
+  fun dismissLiveBanner() {
+    liveBus.dismissErrorBanner()
+  }
+
+  fun clearScanError() {
+    _scannerState.update { it.copy(errorMessage = null) }
   }
 
   fun selectPlatform(platform: PlatformType) {
@@ -405,6 +422,7 @@ class NexoViewModel(
           probingQualityPostIds = emptySet(),
           activeQualitySheetPostId = null,
           showBatchQualitySheet = false,
+          activeBatchBucketKey = null,
           errorMessage = null,
           lastResumeCursor = "0",
         )
@@ -788,10 +806,68 @@ class NexoViewModel(
 
   fun openBatchQualitySheet() {
     _scannerState.update { it.copy(showBatchQualitySheet = true) }
+    probeSelectedVideosStreams()
   }
 
   fun dismissBatchQualitySheet() {
+    batchProbeJob?.cancel()
+    batchProbeJob = null
     _scannerState.update { it.copy(showBatchQualitySheet = false) }
+  }
+
+  private fun probeSelectedVideosStreams() {
+    val state = _scannerState.value
+    val targets =
+      state.videos
+        .filter {
+          state.selectedIds.contains(it.externalId) &&
+            it.mediaType == MediaType.VIDEO &&
+            !it.hasDetailedQualityMetadata &&
+            it.sourcePageUrl.isNotBlank() &&
+            !state.probingQualityPostIds.contains(it.externalId)
+        }
+        .take(12)
+    if (targets.isEmpty()) return
+
+    batchProbeJob?.cancel()
+    batchProbeJob =
+      viewModelScope.launch {
+        val semaphore = Semaphore(3)
+        coroutineScope {
+          targets.map { post ->
+            async {
+              semaphore.withPermit {
+                val extractor = extractorRegistry.get(post.platform) ?: return@withPermit
+                _scannerState.update {
+                  it.copy(probingQualityPostIds = it.probingQualityPostIds + post.externalId)
+                }
+                try {
+                  val enriched = withContext(Dispatchers.IO) { extractor.fetchPostQualities(post) }
+                  if (
+                    enriched.qualityOptions.isNotEmpty() &&
+                    (enriched.hasDetailedQualityMetadata || enriched.qualityOptions.size > post.qualityOptions.size)
+                  ) {
+                    _scannerState.update { cur ->
+                      val updatedVideos =
+                        cur.videos.map { item ->
+                          if (item.externalId == post.externalId) enriched else item
+                        }
+                      cur.copy(videos = updatedVideos)
+                    }
+                  }
+                } catch (t: Throwable) {
+                  if (t is kotlin.coroutines.cancellation.CancellationException) throw t
+                  liveBus.log(LogLevel.WARNING, "Batch quality probe skipped for ${post.externalId}: ${t.message}")
+                } finally {
+                  _scannerState.update {
+                    it.copy(probingQualityPostIds = it.probingQualityPostIds - post.externalId)
+                  }
+                }
+              }
+            }
+          }.awaitAll()
+        }
+      }
   }
 
   fun selectPostQuality(postId: String, option: VideoQualityOption) {
@@ -825,6 +901,7 @@ class NexoViewModel(
           audioMode = audioMode,
           qualityPreset = qualityPreset,
           selectedQualityByPostId = mapOf(post.externalId to option),
+          preferUniversalCodec = _scannerState.value.preferUniversalCodec,
         )
       downloadEngine.kickScheduler()
       liveBus.log(LogLevel.INFO, "Queued $count item (${option.shortBadgeText}) for download")
@@ -841,12 +918,98 @@ class NexoViewModel(
   fun applyBatchQualityPreset(preset: VideoQualityPreset) {
     viewModelScope.launch {
       prefsRepo.setQualityPreset(preset)
+      _scannerState.update { state ->
+        state.copy(
+          activeBatchBucketKey = null,
+          selectedQualityByPostId = state.selectedQualityByPostId - state.selectedIds,
+        )
+      }
+    }
+  }
+
+  fun applyDynamicBucketToSelected(bucket: DynamicQualityBucket?) {
+    _scannerState.update { state ->
+      val selectedVideos =
+        state.videos.filter {
+          state.selectedIds.contains(it.externalId) && it.mediaType == MediaType.VIDEO
+        }
+      val updatedMap = state.selectedQualityByPostId.toMutableMap()
+      selectedVideos.forEach { post ->
+        val matched =
+          VideoQualitySelector.pickBestMatchForTarget(
+            options = post.qualityOptions,
+            targetShortSide = bucket?.shortSide ?: 0,
+            targetFps = bucket?.fps ?: 0,
+            targetResolutionLabel = bucket?.resolutionLabel.orEmpty(),
+            preferUniversalCodec = state.preferUniversalCodec,
+            preset = VideoQualityPreset.BEST_AVAILABLE,
+          )
+        if (matched != null) {
+          updatedMap[post.externalId] = matched
+        } else {
+          updatedMap.remove(post.externalId)
+        }
+      }
+      state.copy(
+        activeBatchBucketKey = bucket?.key ?: "BEST_PER_VIDEO",
+        selectedQualityByPostId = updatedMap,
+      )
+    }
+  }
+
+  fun setPreferUniversalCodec(enabled: Boolean) {
+    _scannerState.update { state ->
+      val currentPreset = preferences.value.qualityPreset
+      val selectedVideos =
+        state.videos.filter {
+          state.selectedIds.contains(it.externalId) && it.mediaType == MediaType.VIDEO
+        }
+      val allBuckets = VideoQualitySelector.summarizeAvailableBuckets(selectedVideos)
+      val activeBucket =
+        state.activeBatchBucketKey?.let { key -> allBuckets.firstOrNull { it.key == key } }
+      val updatedMap = state.selectedQualityByPostId.toMutableMap()
+      if (state.activeBatchBucketKey != null) {
+        selectedVideos.forEach { post ->
+          val matched =
+            VideoQualitySelector.pickBestMatchForTarget(
+              options = post.qualityOptions,
+              targetShortSide = activeBucket?.shortSide ?: 0,
+              targetFps = activeBucket?.fps ?: 0,
+              targetResolutionLabel = activeBucket?.resolutionLabel.orEmpty(),
+              preferUniversalCodec = enabled,
+              preset = currentPreset,
+            )
+          if (matched != null) updatedMap[post.externalId] = matched
+        }
+      } else {
+        // Update already-customized items only if their current resolution matches a safer H.264 stream at same res
+        selectedVideos.forEach { post ->
+          val existing = updatedMap[post.externalId]
+          if (existing != null) {
+            val matched =
+              VideoQualitySelector.pickBestMatchForTarget(
+                options = post.qualityOptions,
+                targetShortSide = existing.shortSide,
+                targetFps = existing.fps,
+                targetResolutionLabel = existing.resolutionLabel,
+                preferUniversalCodec = enabled,
+                preset = currentPreset,
+              )
+            if (matched != null) updatedMap[post.externalId] = matched
+          }
+        }
+      }
+      state.copy(
+        preferUniversalCodec = enabled,
+        selectedQualityByPostId = updatedMap,
+      )
     }
   }
 
   fun resetCustomQualitiesForSelected() {
     _scannerState.update { state ->
       state.copy(
+        activeBatchBucketKey = null,
         selectedQualityByPostId = state.selectedQualityByPostId - state.selectedIds,
       )
     }
@@ -879,7 +1042,7 @@ class NexoViewModel(
 
       if (candidatePosts.isEmpty()) {
         liveBus.log(LogLevel.WARNING, "All selected videos were skipped (already downloaded or queued)")
-        _scannerState.update { it.copy(selectedIds = emptySet()) }
+        _scannerState.update { it.copy(selectedIds = emptySet(), activeBatchBucketKey = null) }
         _showDownloadsScreen.value = true
         return@launch
       }
@@ -891,6 +1054,7 @@ class NexoViewModel(
           audioMode = audioMode,
           qualityPreset = qualityPreset,
           selectedQualityByPostId = state.selectedQualityByPostId,
+          preferUniversalCodec = state.preferUniversalCodec,
         )
       if (prefs.skipDuplicates && candidatePosts.size < selected.size) {
         liveBus.log(LogLevel.INFO, "Skipped ${selected.size - candidatePosts.size} duplicate/already downloaded video(s)")
@@ -900,6 +1064,7 @@ class NexoViewModel(
       _scannerState.update {
         it.copy(
           selectedIds = emptySet(),
+          activeBatchBucketKey = null,
           selectedQualityByPostId = it.selectedQualityByPostId - candidatePosts.map { p -> p.externalId }.toSet(),
         )
       }
@@ -978,6 +1143,7 @@ class NexoViewModel(
 
   fun retryAllFailed() {
     viewModelScope.launch {
+      liveBus.clearBanner()
       repository.retryAllFailed()
       downloadEngine.kickScheduler()
     }

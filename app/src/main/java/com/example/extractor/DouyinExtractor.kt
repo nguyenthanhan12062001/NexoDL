@@ -7,6 +7,7 @@ import java.net.URLEncoder
 import java.net.UnknownHostException
 import kotlin.coroutines.cancellation.CancellationException
 import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.delay
 import kotlinx.coroutines.flow.Flow
 import kotlinx.coroutines.flow.flow
 import kotlinx.coroutines.flow.flowOn
@@ -18,9 +19,21 @@ import org.json.JSONObject
 class DouyinExtractor(
   private val client: OkHttpClient,
   private val cookieVault: CookieVault,
+  private val ensureGuestCookies: (suspend (forceRefresh: Boolean) -> String)? = null,
+  private val resolveSecUidInBackground: (suspend (queryHandle: String) -> String?)? = null,
 ) : PlatformExtractor {
 
   override val platform: PlatformType = PlatformType.DOUYIN
+
+  override val defaultOriginUrl: String
+    get() = "https://m.douyin.com/"
+
+  internal data class DouyinApiPage(
+    val profile: ProfileSummary?,
+    val posts: List<MediaPost>,
+    val hasMore: Boolean,
+    val nextCursor: String,
+  )
 
   override fun canHandle(rawInput: String): Boolean {
     val trimmed = rawInput.trim()
@@ -100,56 +113,297 @@ class DouyinExtractor(
       return@flow
     }
 
-    val handle = extractHandle(resolvedUrl)
-    if (handle.isBlank()) {
+    val rawHandle = extractHandle(resolvedUrl)
+    if (rawHandle.isBlank()) {
       emit(ScanEvent.Failed(ErrorKind.PERMANENT, "Could not parse Douyin user or video from '$trimmed'", startCursor))
       return@flow
     }
 
-    val isSecUid = handle.startsWith("MS4wLjABAAAA")
-    if (!isSecUid && !resolvedUrl.contains("/user/", ignoreCase = true)) {
-      val encoded = URLEncoder.encode(handle, "UTF-8")
-      val searchUrl = "https://www.douyin.com/search/$encoded?source=normal_search&type=user"
-      emit(
-        ScanEvent.Log(
-          LogLevel.INFO,
-          "Searching Douyin account '$handle' in WebView — open the matching profile to import videos",
+    var handle = rawHandle
+    val isExplicitUserUrl = resolvedUrl.contains("/user/", ignoreCase = true)
+    if (!handle.startsWith("MS4wLjABAAAA") && !isExplicitUserUrl) {
+      val cachedSecUid = cookieVault.getCachedDouyinSecUid(handle)
+      val autoSecUid =
+        if (cachedSecUid != null) {
+          emit(ScanEvent.Log(LogLevel.INFO, "Matched cached Douyin sec_uid for '$handle'"))
+          cachedSecUid
+        } else if (resolveSecUidInBackground != null) {
+          emit(ScanEvent.Log(LogLevel.INFO, "Looking up Douyin sec_uid for '$handle'…"))
+          val currentCookie = cookieVault.getCookie(PlatformType.DOUYIN)
+          val activeCookie =
+            if (hasGuestIdentityCookies(currentCookie)) currentCookie
+            else runCatching { ensureGuestCookies?.invoke(false) }.getOrNull().orEmpty().ifBlank { currentCookie }
+
+          val apiSecUid = searchSecUidViaApi(handle, activeCookie)
+          val webEngineSecUid =
+            if (apiSecUid.isNullOrBlank()) searchSecUidViaWebSearchEngine(handle) else null
+          val resolved =
+            when {
+              !apiSecUid.isNullOrBlank() -> apiSecUid
+              !webEngineSecUid.isNullOrBlank() -> webEngineSecUid
+              else -> runCatching { resolveSecUidInBackground.invoke(handle) }.getOrNull()
+            }
+          if (!resolved.isNullOrBlank() && resolved.startsWith("MS4wLjABAAAA")) {
+            cookieVault.saveDouyinSecUid(handle, resolved)
+            resolved
+          } else {
+            null
+          }
+        } else {
+          null
+        }
+
+      if (!autoSecUid.isNullOrBlank()) {
+        emit(ScanEvent.Log(LogLevel.SUCCESS, "Resolved Douyin '$handle' → $autoSecUid"))
+        handle = autoSecUid
+      } else {
+        val encoded = URLEncoder.encode(handle, "UTF-8")
+        val searchUrl = "https://www.douyin.com/search/$encoded?source=normal_search&type=user"
+        emit(
+          ScanEvent.Log(
+            LogLevel.INFO,
+            "Searching Douyin account '$handle' in WebView — open the matching profile to import videos",
+          )
         )
-      )
-      emit(ScanEvent.VerificationNeeded(searchUrl, startCursor))
-      return@flow
+        emit(ScanEvent.VerificationNeeded(searchUrl, startCursor))
+        return@flow
+      }
     }
 
-    val targetUrl =
-      if (resolvedUrl.startsWith("http", ignoreCase = true) && resolvedUrl.contains("/user/", ignoreCase = true)) {
-        resolvedUrl
-      } else {
-        "https://www.douyin.com/user/$handle"
+    val initialCookie = cookieVault.getCookie(PlatformType.DOUYIN)
+    val isLoggedIn = hasLoggedInSessionCookie(initialCookie)
+    val desktopUserUrl = buildDesktopUserUrl(handle)
+    val mobileShareUrl = buildMobileShareUserUrl(handle)
+    val iesShareUrl = buildIesShareUserUrl(handle)
+    val preferredWebViewUrl = if (isLoggedIn) desktopUserUrl else mobileShareUrl
+
+    val ssrCandidates = buildList {
+      if (resolvedUrl.startsWith("http", ignoreCase = true) &&
+        (resolvedUrl.contains("m.douyin.com/share/user/", ignoreCase = true) ||
+          resolvedUrl.contains("iesdouyin.com/share/user/", ignoreCase = true))
+      ) {
+        add(resolvedUrl)
+      }
+      add(mobileShareUrl)
+      add(iesShareUrl)
+    }.distinct()
+
+    emit(
+      ScanEvent.Log(
+        LogLevel.INFO,
+        if (isLoggedIn) "Scanning Douyin profile $handle (Logged-in Desktop mode)…"
+        else "Scanning Douyin profile $handle via Mobile Web & Guest API…",
+      )
+    )
+
+    var emittedProfile: ProfileSummary? = null
+    val collectedIds = linkedSetOf<String>()
+    var pageIndex = 0
+    var currentCursor = startCursor.ifBlank { "0" }
+    var guestWarmupAttempted = false
+
+    suspend fun ensureGuestSessionIfNeeded(forceRefresh: Boolean): String {
+      val currentCookie = cookieVault.getCookie(PlatformType.DOUYIN)
+      if (!forceRefresh && (hasLoggedInSessionCookie(currentCookie) || hasGuestIdentityCookies(currentCookie))) {
+        return currentCookie
+      }
+      if (ensureGuestCookies == null || (guestWarmupAttempted && !forceRefresh)) {
+        return currentCookie
+      }
+      guestWarmupAttempted = true
+      emit(ScanEvent.Log(LogLevel.INFO, "Initializing Douyin guest cookies (ttwid, msToken, odin_tt)…"))
+      return runCatching { ensureGuestCookies.invoke(forceRefresh) }.getOrDefault(currentCookie)
+    }
+
+    try {
+      ensureGuestSessionIfNeeded(forceRefresh = false)
+
+      var hasMore = false
+      var firstPageSucceeded = false
+
+      // 1) Initial page (cursor == "0"): try Mobile Share SSR (RENDER_DATA / _ROUTER_DATA) first, then Mobile API, then Signed Guest API.
+      if (currentCursor == "0") {
+        var ssrPosts: List<MediaPost> = emptyList()
+        for (ssrUrl in ssrCandidates) {
+          try {
+            val (prof, posts) = fetchProfileAndPostsFromMobileSsr(ssrUrl, handle)
+            if (prof != null && emittedProfile == null) {
+              emittedProfile = prof
+              emit(ScanEvent.ProfileLoaded(prof))
+              emit(ScanEvent.Log(LogLevel.SUCCESS, "Profile loaded: ${prof.displayName} (@${prof.handle})"))
+            }
+            if (posts.isNotEmpty()) {
+              ssrPosts = posts
+              emit(ScanEvent.Log(LogLevel.INFO, "Extracted ${posts.size} videos from Mobile Web SSR ($ssrUrl)"))
+              break
+            }
+          } catch (e: CancellationException) {
+            throw e
+          } catch (e: ExtractorException.NoInternet) {
+            throw e
+          } catch (_: ExtractorException) {
+            // Fall through to next mobile share host or API endpoint
+          }
+        }
+
+        // Query Mobile API / Signed Guest API for cursor pagination metadata + full quality streams
+        val apiPage =
+          if (mode == ScanMode.LATEST_30 && ssrPosts.size >= 30) {
+            null
+          } else {
+            try {
+              fetchDouyinPageWithFallback(
+                secUid = handle,
+                cursor = "0",
+                mobileShareReferer = mobileShareUrl,
+                allowGuestRefresh = { ensureGuestSessionIfNeeded(forceRefresh = true) },
+              )
+            } catch (e: CancellationException) {
+              throw e
+            } catch (e: ExtractorException.NoInternet) {
+              if (ssrPosts.isNotEmpty()) null else throw e
+            } catch (_: ExtractorException) {
+              null
+            }
+          }
+
+        if (apiPage?.profile != null && emittedProfile == null) {
+          emittedProfile = apiPage.profile
+          emit(ScanEvent.ProfileLoaded(apiPage.profile))
+          emit(ScanEvent.Log(LogLevel.SUCCESS, "Profile loaded: ${apiPage.profile.displayName}"))
+        }
+
+        val combinedPage1 =
+          mergePostsPreferRich(primary = apiPage?.posts.orEmpty(), secondary = ssrPosts)
+            .let { list ->
+              if (mode == ScanMode.LATEST_30) list.take(30) else list
+            }
+
+        if (combinedPage1.isNotEmpty()) {
+          if (emittedProfile == null) {
+            val inferred = inferProfileFromPosts(combinedPage1, handle)
+            if (inferred != null) {
+              emittedProfile = inferred
+              emit(ScanEvent.ProfileLoaded(inferred))
+            }
+          }
+          pageIndex = 1
+          combinedPage1.forEach { collectedIds.add(it.externalId) }
+          hasMore = apiPage?.hasMore == true && apiPage.nextCursor.isNotBlank() && apiPage.nextCursor != "0"
+          currentCursor = apiPage?.nextCursor?.takeIf { it.isNotBlank() } ?: "0"
+          firstPageSucceeded = true
+          emit(
+            ScanEvent.PageLoaded(
+              pageIndex = pageIndex,
+              posts = combinedPage1,
+              hasMore = hasMore,
+              nextCursor = currentCursor,
+            )
+          )
+        }
       }
 
-    emit(ScanEvent.Log(LogLevel.INFO, "Scanning Douyin profile $handle…"))
-    try {
-      val (profile, posts) = fetchProfileAndPostsFromSsr(targetUrl, handle)
-      if (profile != null) {
-        emit(ScanEvent.ProfileLoaded(profile))
-        emit(ScanEvent.Log(LogLevel.SUCCESS, "Profile loaded: ${profile.displayName} (@${profile.handle})"))
+      // 2) Subsequent pages (max_cursor > 0) or resumed cursor
+      val maxTarget = if (mode == ScanMode.LATEST_30) 30 else Int.MAX_VALUE
+      while ((currentCursor != "0" && (hasMore || !firstPageSucceeded)) && collectedIds.size < maxTarget) {
+        if (firstPageSucceeded && scanDelayMs > 0L) {
+          emit(ScanEvent.CoolingDown(pageIndex, collectedIds.size, scanDelayMs))
+          delay(scanDelayMs)
+        }
+
+        val nextPage =
+          try {
+            fetchDouyinPageWithFallback(
+              secUid = handle,
+              cursor = currentCursor,
+              mobileShareReferer = mobileShareUrl,
+              allowGuestRefresh = { ensureGuestSessionIfNeeded(forceRefresh = true) },
+            )
+          } catch (e: CancellationException) {
+            throw e
+          } catch (e: ExtractorException.NoInternet) {
+            throw e
+          } catch (e: ExtractorException.VerificationRequired) {
+            if (firstPageSucceeded && mode == ScanMode.LATEST_30) {
+              emit(
+                ScanEvent.Log(
+                  LogLevel.WARNING,
+                  "Guest session reached cursor limit after ${collectedIds.size} videos; finishing initial batch",
+                )
+              )
+              hasMore = false
+              null
+            } else {
+              throw e
+            }
+          }
+
+        if (nextPage == null || nextPage.posts.isEmpty()) {
+          if (!firstPageSucceeded) {
+            break
+          }
+          if (mode == ScanMode.ALL && hasMore) {
+            emit(
+              ScanEvent.Log(
+                LogLevel.WARNING,
+                "Douyin throttled pagination at cursor $currentCursor; opening WebView to load more",
+              )
+            )
+            emit(ScanEvent.VerificationNeeded(preferredWebViewUrl, currentCursor))
+            return@flow
+          }
+          break
+        }
+
+        if (nextPage.profile != null && emittedProfile == null) {
+          emittedProfile = nextPage.profile
+          emit(ScanEvent.ProfileLoaded(nextPage.profile))
+        }
+
+        val fresh =
+          nextPage.posts
+            .filter { collectedIds.add(it.externalId) }
+            .let { list ->
+              val remaining = maxTarget - (collectedIds.size - list.size)
+              if (mode == ScanMode.LATEST_30 && remaining >= 0) list.take(remaining) else list
+            }
+
+        if (fresh.isEmpty()) {
+          break
+        }
+
+        pageIndex++
+        firstPageSucceeded = true
+        val advanced = nextPage.nextCursor.isNotBlank() && nextPage.nextCursor != currentCursor
+        currentCursor = if (nextPage.nextCursor.isNotBlank()) nextPage.nextCursor else "0"
+        hasMore = nextPage.hasMore && advanced && currentCursor != "0" && collectedIds.size < maxTarget
+
+        emit(
+          ScanEvent.PageLoaded(
+            pageIndex = pageIndex,
+            posts = fresh,
+            hasMore = hasMore,
+            nextCursor = currentCursor,
+          )
+        )
+        if (!hasMore) break
       }
-      if (posts.isNotEmpty()) {
-        val capped = if (mode == ScanMode.LATEST_30) posts.take(30) else posts
-        emit(ScanEvent.PageLoaded(pageIndex = 1, posts = capped, hasMore = false, nextCursor = "0"))
-        emit(ScanEvent.Completed(capped.size))
+
+      if (collectedIds.isNotEmpty()) {
+        emit(ScanEvent.Log(LogLevel.SUCCESS, "Loaded ${collectedIds.size} Douyin post(s) via Mobile/Guest pipeline"))
+        emit(ScanEvent.Completed(collectedIds.size))
       } else {
-        emit(ScanEvent.Log(LogLevel.WARNING, "Douyin web feed requires browser session; opening WebView…"))
-        emit(ScanEvent.VerificationNeeded(targetUrl, startCursor))
+        emit(ScanEvent.Log(LogLevel.WARNING, "Douyin feed requires interactive WebView session; opening browser…"))
+        emit(ScanEvent.VerificationNeeded(preferredWebViewUrl, startCursor))
       }
     } catch (e: CancellationException) {
       throw e
     } catch (e: ExtractorException.VerificationRequired) {
-      emit(ScanEvent.Log(LogLevel.WARNING, "Browser verification/extraction required for Douyin $handle"))
-      emit(ScanEvent.VerificationNeeded(e.url, startCursor))
+      emit(ScanEvent.Log(LogLevel.WARNING, "WebView verification required for Douyin $handle"))
+      emit(ScanEvent.VerificationNeeded(preferredWebViewUrl, currentCursor))
     } catch (e: ExtractorException) {
       emit(ScanEvent.Log(LogLevel.ERROR, "Douyin scan failed: ${e.message}"))
-      emit(ScanEvent.Failed(e.kind, e.message, startCursor))
+      emit(ScanEvent.Failed(e.kind, e.message, currentCursor))
     }
   }.flowOn(Dispatchers.IO)
 
@@ -163,17 +417,26 @@ class DouyinExtractor(
       }
 
     val awemeId = extractAwemeId(resolvedUrl)
+    val savedCookie = cookieVault.getCookie(PlatformType.DOUYIN)
+    val isLoggedIn = hasLoggedInSessionCookie(savedCookie)
     val candidateUrls = buildList {
       if (awemeId.isNotBlank()) {
         add("https://www.iesdouyin.com/share/video/$awemeId/")
+        add("https://m.douyin.com/share/video/$awemeId/")
       }
       add(resolvedUrl)
     }.distinct()
 
-    var lastVerifUrl = resolvedUrl
+    var lastVerifUrl =
+      if (!isLoggedIn && awemeId.isNotBlank()) "https://m.douyin.com/share/video/$awemeId/"
+      else resolvedUrl
     for (candidate in candidateUrls) {
       try {
-        val html = fetchDouyinHtml(candidate, mobileUa = candidate.contains("iesdouyin.com"))
+        val html =
+          fetchDouyinHtml(
+            targetUrl = candidate,
+            mobileUa = candidate.contains("iesdouyin.com") || candidate.contains("m.douyin.com"),
+          )
         val parsed = extractSinglePostFromHtml(html, resolvedUrl, awemeId)
         if (parsed != null && (parsed.downloadUrlHd.isNotBlank() || parsed.downloadUrlSd.isNotBlank() || parsed.slideImageUrls.isNotEmpty())) {
           return parsed
@@ -246,7 +509,7 @@ class DouyinExtractor(
         val views = parseCompactCount(obj.optString("viewsText", ""))
         val pageUrl =
           obj.optString("url", "").takeIf { it.startsWith("http") }
-            ?: "https://www.douyin.com/${if (isPhoto) "note" else "video"}/$id"
+            ?: "https://m.douyin.com/share/${if (isPhoto) "note" else "video"}/$id"
 
         postsById[id] =
           MediaPost(
@@ -269,6 +532,12 @@ class DouyinExtractor(
 
     return profile to postsById.values.toList()
   }
+
+  internal fun buildMobileShareUserUrl(secUid: String): String =
+    "https://m.douyin.com/share/user/$secUid"
+
+  internal fun buildIesShareUserUrl(secUid: String): String =
+    "https://www.iesdouyin.com/share/user/$secUid"
 
   internal fun extractDouyinUrlFromText(raw: String): String? =
     Regex("https?://[^\\s\"'<>]*(?:douyin|iesdouyin)\\.com[^\\s\"'<>]*", RegexOption.IGNORE_CASE)
@@ -295,7 +564,7 @@ class DouyinExtractor(
     if (trimmed.startsWith("MS4wLjABAAAA") && !trimmed.contains("/")) {
       return trimmed.substringBefore("?").trim()
     }
-    val userMatch = Regex("/user/([^/?#]+)").find(trimmed)
+    val userMatch = Regex("/(?:share/)?user/([^/?#]+)").find(trimmed)
     if (userMatch != null) {
       return userMatch.groupValues[1].trim()
     }
@@ -471,7 +740,7 @@ class DouyinExtractor(
       channelHandle = handle,
       title = item.optString("desc", "").ifBlank { "Douyin $id" },
       thumbnailUrl = cover.ifBlank { slideUrls.firstOrNull().orEmpty() },
-      sourcePageUrl = "https://www.douyin.com/$pageKind/$id",
+      sourcePageUrl = "https://m.douyin.com/share/$pageKind/$id",
       downloadUrlHd = hdUrl,
       downloadUrlSd = sdUrl,
       audioUrl = audioUrl,
@@ -521,8 +790,8 @@ class DouyinExtractor(
     val request =
       Request.Builder()
         .url(normalized)
-        .header("User-Agent", USER_AGENT)
-        .header("Referer", "https://www.douyin.com/")
+        .header("User-Agent", MOBILE_USER_AGENT)
+        .header("Referer", "https://m.douyin.com/")
         .build()
     return try {
       client.newCall(request).execute().use { response ->
@@ -537,52 +806,45 @@ class DouyinExtractor(
     }
   }
 
-  private suspend fun fetchProfileAndPostsFromSsr(
+  private suspend fun fetchProfileAndPostsFromMobileSsr(
     targetUrl: String,
     fallbackHandle: String,
   ): Pair<ProfileSummary?, List<MediaPost>> {
-    val html = fetchDouyinHtml(targetUrl, mobileUa = false)
-    val renderJson = extractRenderDataJson(html) ?: return null to emptyList()
+    val html = fetchDouyinHtml(targetUrl, mobileUa = true)
+    return extractProfileAndPostsFromHtml(html, fallbackHandle)
+  }
+
+  internal fun extractProfileAndPostsFromHtml(
+    html: String,
+    fallbackHandle: String,
+  ): Pair<ProfileSummary?, List<MediaPost>> {
+    val jsonRoots = listOfNotNull(extractRenderDataJson(html), extractRouterDataJson(html))
+    if (jsonRoots.isEmpty()) return null to emptyList()
     var foundProfile: ProfileSummary? = null
     val posts = mutableListOf<MediaPost>()
 
     fun walk(node: Any?, depth: Int) {
-      if (node == null || depth > 6) return
+      if (node == null || depth > 8) return
       when (node) {
         is JSONObject -> {
           if (foundProfile == null) {
             val userObj =
               when {
-                node.has("user") && node.optJSONObject("user") != null -> node.optJSONObject("user")
-                node.has("sec_uid") && (node.has("nickname") || node.has("follower_count")) -> node
+                node.optJSONObject("user") != null -> node.optJSONObject("user")
+                node.optJSONObject("userInfo")?.optJSONObject("user") != null ->
+                  node.optJSONObject("userInfo")?.optJSONObject("user")
+                node.optJSONObject("user_info") != null -> node.optJSONObject("user_info")
+                (node.has("sec_uid") || node.has("secUid")) &&
+                  (node.has("nickname") || node.has("follower_count") || node.has("followerCount")) -> node
                 else -> null
               }
             if (userObj != null) {
-              val uid =
-                userObj.optString("sec_uid", "")
-                  .ifBlank { userObj.optString("unique_id", "") }
-                  .ifBlank { fallbackHandle }
-              val avatar =
-                firstUrlFromUrlHolder(userObj.optJSONObject("avatar_larger"))
-                  .ifBlank { firstUrlFromUrlHolder(userObj.optJSONObject("avatar_thumb")) }
-              val nick = userObj.optString("nickname", uid).ifBlank { uid }
-              val followers =
-                userObj.optLong("follower_count", 0L).takeIf { it > 0L }
-                  ?: userObj.optLong("mplatform_followers_count", 0L)
-              if (nick.isNotBlank()) {
-                foundProfile =
-                  ProfileSummary(
-                    platform = PlatformType.DOUYIN,
-                    handle = uid,
-                    displayName = nick,
-                    avatarUrl = avatar,
-                    followerCount = followers,
-                    verified = userObj.optString("custom_verify", "").isNotBlank(),
-                  )
-              }
+              parseProfileFromUserJson(userObj, fallbackHandle)?.let { foundProfile = it }
             }
           }
-          if (node.has("aweme_id") || (node.has("id") && (node.has("video") || node.has("images")))) {
+          if (node.has("aweme_id") || node.has("awemeId") ||
+            (node.has("id") && (node.has("video") || node.has("images") || node.has("imagePost")))
+          ) {
             parseAwemeStruct(node, foundProfile?.handle ?: fallbackHandle)?.let { posts.add(it) }
           }
           val keys = node.keys()
@@ -599,8 +861,520 @@ class DouyinExtractor(
       }
     }
 
-    walk(renderJson, 0)
+    jsonRoots.forEach { walk(it, 0) }
     return foundProfile to posts.distinctBy { it.externalId }
+  }
+
+  private fun parseProfileFromUserJson(
+    userObj: JSONObject,
+    fallbackHandle: String,
+  ): ProfileSummary? {
+    val uid =
+      userObj.optString("sec_uid", "")
+        .ifBlank { userObj.optString("secUid", "") }
+        .ifBlank { userObj.optString("unique_id", "") }
+        .ifBlank { userObj.optString("uniqueId", "") }
+        .ifBlank { fallbackHandle }
+    val avatar =
+      firstUrlFromUrlHolder(userObj.optJSONObject("avatar_larger"))
+        .ifBlank { firstUrlFromUrlHolder(userObj.optJSONObject("avatar_medium")) }
+        .ifBlank { firstUrlFromUrlHolder(userObj.optJSONObject("avatar_thumb")) }
+        .ifBlank { userObj.optString("avatarLarger", "") }
+    val nick = userObj.optString("nickname", uid).ifBlank { uid }
+    val followers =
+      userObj.optLong("follower_count", 0L).takeIf { it > 0L }
+        ?: userObj.optLong("followerCount", 0L).takeIf { it > 0L }
+        ?: userObj.optLong("mplatform_followers_count", 0L)
+    if (nick.isBlank()) return null
+    return ProfileSummary(
+      platform = PlatformType.DOUYIN,
+      handle = uid,
+      displayName = nick,
+      avatarUrl = avatar,
+      followerCount = followers,
+      verified = userObj.optString("custom_verify", "").isNotBlank() || userObj.optBoolean("verified", false),
+    )
+  }
+
+  internal fun buildDesktopUserUrl(secUid: String): String =
+    "https://www.douyin.com/user/$secUid"
+
+  internal fun searchSecUidViaApi(
+    queryHandle: String,
+    cookieHeader: String,
+  ): String? {
+    val cleanQuery = queryHandle.trim().removePrefix("@")
+    if (cleanQuery.isBlank()) return null
+    val msToken =
+      DouyinABogus.extractCookieValue(cookieHeader, "msToken")
+        .ifBlank { DouyinABogus.generateMsToken() }
+    val params = linkedMapOf(
+      "device_platform" to "webapp",
+      "aid" to "6383",
+      "channel" to "channel_pc_web",
+      "search_channel" to "aweme_user_web",
+      "keyword" to cleanQuery,
+      "search_source" to "normal_search",
+      "query_correct_type" to "1",
+      "is_filter_search" to "0",
+      "offset" to "0",
+      "count" to "10",
+      "cookie_enabled" to "true",
+      "platform" to "PC",
+      "msToken" to msToken,
+    )
+    val signedUrl =
+      DouyinABogus.buildSignedQueryUrl(
+        baseUrl = "https://www.douyin.com/aweme/v1/web/discover/search/",
+        params = params,
+        userAgent = USER_AGENT,
+      )
+    val encodedKeyword = runCatching { URLEncoder.encode(cleanQuery, "UTF-8") }.getOrDefault(cleanQuery)
+    val reqBuilder =
+      Request.Builder()
+        .url(signedUrl)
+        .header("User-Agent", USER_AGENT)
+        .header("Accept", "application/json, text/plain, */*")
+        .header("Accept-Language", "zh-CN,zh;q=0.9,en;q=0.8")
+        .header("Referer", "https://www.douyin.com/search/$encodedKeyword?source=normal_search&type=user")
+        .header("Origin", "https://www.douyin.com")
+    if (cookieHeader.isNotBlank()) {
+      reqBuilder.header("Cookie", cookieHeader)
+    }
+
+    return runCatching {
+      client.newCall(reqBuilder.build()).execute().use { response ->
+        val body = response.body?.string().orEmpty()
+        if (!response.isSuccessful || body.isBlank()) return@use null
+        extractMatchingSecUidFromSearchJson(body, cleanQuery)
+      }
+    }.getOrNull()
+  }
+
+  internal suspend fun searchSecUidViaWebSearchEngine(queryHandle: String): String? {
+    val cleanQuery = queryHandle.trim().removePrefix("@")
+    if (cleanQuery.isBlank()) return null
+    val queries =
+      listOf(
+        "site:douyin.com \"$cleanQuery\"",
+        "site:douyin.com $cleanQuery",
+      )
+    val candidatesToVerify = linkedSetOf<String>()
+
+    for (rawQ in queries) {
+      val encodedQuery = runCatching { URLEncoder.encode(rawQ, "UTF-8") }.getOrNull() ?: continue
+      val searchUrls =
+        listOf(
+          "https://lite.duckduckgo.com/lite/?q=$encodedQuery",
+          "https://html.duckduckgo.com/html/?q=$encodedQuery",
+          "https://www.bing.com/search?q=$encodedQuery",
+        )
+      for (searchUrl in searchUrls) {
+        val html =
+          runCatching {
+            val req =
+              Request.Builder()
+                .url(searchUrl)
+                .header("User-Agent", USER_AGENT)
+                .header("Accept-Language", "en-US,en;q=0.9,zh-CN;q=0.8")
+                .build()
+            client.newCall(req).execute().use { resp ->
+              if (resp.isSuccessful) resp.body?.string().orEmpty() else ""
+            }
+          }.getOrDefault("")
+        if (html.isBlank()) continue
+        val directMatch = extractSecUidFromSearchHtml(html, cleanQuery)
+        if (!directMatch.isNullOrBlank()) return directMatch
+        extractSecUidCandidatesFromSearchHtml(html).forEach { candidatesToVerify.add(it) }
+      }
+      if (candidatesToVerify.isNotEmpty()) break
+    }
+
+    // Verify top search candidates against mobile SSR profile metadata
+    val lowerTarget = cleanQuery.lowercase()
+    for (candidateSecUid in candidatesToVerify.take(2)) {
+      val (prof, _) =
+        runCatching { fetchProfileAndPostsFromMobileSsr(buildMobileShareUserUrl(candidateSecUid), candidateSecUid) }
+          .getOrDefault(null to emptyList())
+      if (prof != null) {
+        val nick = prof.displayName.trim().lowercase()
+        val handle = prof.handle.trim().lowercase()
+        if (handle == lowerTarget || nick == lowerTarget || nick.contains(lowerTarget)) {
+          return candidateSecUid
+        }
+      }
+    }
+    return null
+  }
+
+  internal fun extractSecUidFromSearchHtml(
+    html: String,
+    queryHandle: String,
+  ): String? {
+    if (html.isBlank()) return null
+    val cleanQuery = queryHandle.trim().removePrefix("@").lowercase()
+    if (cleanQuery.isBlank()) return null
+    val normalizedHtml = normalizeSearchHtmlForUrlMatch(html)
+    val regex = Regex("(?:douyin|iesdouyin)\\.com/(?:share/)?user/(MS4wLjABAAAA[A-Za-z0-9_-]{12,})", RegexOption.IGNORE_CASE)
+    val candidates = regex.findAll(normalizedHtml).toList()
+    if (candidates.isEmpty()) return null
+    for (m in candidates) {
+      val start = (m.range.first - 400).coerceAtLeast(0)
+      val end = (m.range.last + 400).coerceAtMost(normalizedHtml.length)
+      val contextWindow = normalizedHtml.substring(start, end).lowercase()
+      if (contextWindow.contains(cleanQuery)) {
+        return m.groupValues[1]
+      }
+    }
+    return null
+  }
+
+  internal fun extractSecUidCandidatesFromSearchHtml(html: String): List<String> {
+    if (html.isBlank()) return emptyList()
+    val normalizedHtml = normalizeSearchHtmlForUrlMatch(html)
+    val regex = Regex("(?:douyin|iesdouyin)\\.com/(?:share/)?user/(MS4wLjABAAAA[A-Za-z0-9_-]{12,})", RegexOption.IGNORE_CASE)
+    return regex.findAll(normalizedHtml).map { it.groupValues[1] }.distinct().toList()
+  }
+
+  private fun normalizeSearchHtmlForUrlMatch(html: String): String {
+    val unescaped =
+      html
+        .replace("\\/", "/")
+        .replace("%2F", "/", ignoreCase = true)
+        .replace("%3A", ":", ignoreCase = true)
+        .replace("%3F", "?", ignoreCase = true)
+        .replace("%3D", "=", ignoreCase = true)
+        .replace("%26", "&", ignoreCase = true)
+    // Decode Bing tracking links (&u=a1<base64url>) so actual douyin.com/user/MS4w... URLs become visible
+    val bingRegex = Regex("[?&]u=a1([A-Za-z0-9_-]{16,})")
+    val decodedBingUrls =
+      bingRegex.findAll(unescaped)
+        .mapNotNull { decodeBase64UrlToUtf8(it.groupValues[1]) }
+        .filter { it.contains("douyin.com", ignoreCase = true) }
+        .joinToString("\n")
+    return if (decodedBingUrls.isBlank()) unescaped else "$unescaped\n$decodedBingUrls"
+  }
+
+  private fun decodeBase64UrlToUtf8(raw: String): String? {
+    val clean = raw.trim().replace('-', '+').replace('_', '/')
+    val padded =
+      when (clean.length % 4) {
+        2 -> "$clean=="
+        3 -> "$clean="
+        else -> clean
+      }
+    val table = IntArray(256) { -1 }
+    "ABCDEFGHIJKLMNOPQRSTUVWXYZabcdefghijklmnopqrstuvwxyz0123456789+/".forEachIndexed { idx, c ->
+      table[c.code] = idx
+    }
+    val out = java.io.ByteArrayOutputStream()
+    var buf = 0
+    var bits = 0
+    for (ch in padded) {
+      if (ch == '=') break
+      val code = ch.code
+      val v = if (code in 0..255) table[code] else -1
+      if (v < 0) return null
+      buf = (buf shl 6) or v
+      bits += 6
+      if (bits >= 8) {
+        bits -= 8
+        out.write((buf ushr bits) and 0xFF)
+      }
+    }
+    return runCatching { out.toString("UTF-8") }.getOrNull()
+  }
+
+  internal fun extractMatchingSecUidFromSearchJson(
+    rawJson: String,
+    queryHandle: String,
+  ): String? {
+    val cleanQuery = queryHandle.trim().removePrefix("@").lowercase()
+    if (cleanQuery.isBlank()) return null
+    val root = runCatching { JSONObject(rawJson) }.getOrNull() ?: return null
+
+    fun matchList(arr: JSONArray?): String? {
+      if (arr == null) return null
+      var nicknameFallback: String? = null
+      for (i in 0 until arr.length()) {
+        val entry = arr.optJSONObject(i) ?: continue
+        val u = entry.optJSONObject("user_info") ?: entry.optJSONObject("userInfo") ?: entry
+        val secUid = u.optString("sec_uid", "").ifBlank { u.optString("secUid", "") }
+        if (!secUid.startsWith("MS4wLjABAAAA")) continue
+        val uid = u.optString("unique_id", "").ifBlank { u.optString("uniqueId", "") }.trim().lowercase()
+        val sid = u.optString("short_id", "").ifBlank { u.optString("shortId", "") }.trim().lowercase()
+        if (uid == cleanQuery || sid == cleanQuery) {
+          return secUid
+        }
+        val nick = u.optString("nickname", "").trim().lowercase()
+        if (nicknameFallback == null && nick == cleanQuery) {
+          nicknameFallback = secUid
+        }
+      }
+      return nicknameFallback
+    }
+
+    matchList(root.optJSONArray("user_list"))?.let { return it }
+    val dataArr = root.optJSONArray("data")
+    if (dataArr != null) {
+      for (i in 0 until dataArr.length()) {
+        val block = dataArr.optJSONObject(i) ?: continue
+        matchList(block.optJSONArray("user_list"))?.let { return it }
+      }
+    }
+    return null
+  }
+
+  private suspend fun fetchDouyinPageWithFallback(
+    secUid: String,
+    cursor: String,
+    mobileShareReferer: String,
+    allowGuestRefresh: suspend () -> String,
+  ): DouyinApiPage? {
+    var cookieHeader = cookieVault.getCookie(PlatformType.DOUYIN)
+    val isLoggedIn = hasLoggedInSessionCookie(cookieHeader)
+
+    // Logged-in sessions prefer Desktop Web API first for deep full-channel pagination
+    if (isLoggedIn) {
+      val loggedInDesktopPage =
+        fetchSignedWebPostPage(
+          secUid = secUid,
+          cursor = cursor,
+          cookieHeader = cookieHeader,
+        )
+      if (loggedInDesktopPage != null && loggedInDesktopPage.posts.isNotEmpty()) {
+        return loggedInDesktopPage
+      }
+    }
+
+    // Mobile Web share endpoint (m.douyin.com & iesdouyin.com)
+    val mobileHosts = listOf("https://m.douyin.com", "https://www.iesdouyin.com")
+    for (host in mobileHosts) {
+      val mobileApiUrl =
+        "$host/web/api/v2/aweme/post/?sec_uid=${URLEncoder.encode(secUid, "UTF-8")}" +
+          "&count=21&max_cursor=${URLEncoder.encode(cursor, "UTF-8")}&aid=1128&cookie_enabled=true"
+      val page =
+        runCatching {
+          fetchApiPostPage(
+            requestUrl = mobileApiUrl,
+            userAgent = MOBILE_USER_AGENT,
+            referer = mobileShareReferer,
+            origin = host,
+            fallbackHandle = secUid,
+          )
+        }.getOrElse { err ->
+          if (err is ExtractorException.NoInternet) throw err
+          null
+        }
+      if (page != null && page.posts.isNotEmpty()) {
+        return page
+      }
+    }
+
+    if (!isLoggedIn) {
+      // Guest Web API (`www.douyin.com/aweme/v1/web/aweme/post/`) with guest cookies (`ttwid`, `msToken`, `odin_tt`) + `a_bogus`
+      if (!hasGuestIdentityCookies(cookieHeader)) {
+        cookieHeader = allowGuestRefresh()
+      }
+      var signedPage =
+        fetchSignedWebPostPage(
+          secUid = secUid,
+          cursor = cursor,
+          cookieHeader = cookieHeader,
+        )
+      if (signedPage == null && cookieHeader.isBlank()) {
+        val refreshedCookie = allowGuestRefresh()
+        if (refreshedCookie.isNotBlank() && refreshedCookie != cookieHeader) {
+          signedPage =
+            fetchSignedWebPostPage(
+              secUid = secUid,
+              cursor = cursor,
+              cookieHeader = refreshedCookie,
+            )
+        }
+      }
+      return signedPage
+    }
+    return null
+  }
+
+  private suspend fun fetchSignedWebPostPage(
+    secUid: String,
+    cursor: String,
+    cookieHeader: String,
+  ): DouyinApiPage? {
+    val msToken =
+      DouyinABogus.extractCookieValue(cookieHeader, "msToken")
+        .ifBlank { DouyinABogus.generateMsToken() }
+    val params = linkedMapOf(
+      "device_platform" to "webapp",
+      "aid" to "6383",
+      "channel" to "channel_pc_web",
+      "sec_user_id" to secUid,
+      "max_cursor" to cursor,
+      "locate_query" to "false",
+      "show_live_replay_strategy" to "1",
+      "need_time_list" to "1",
+      "time_list_query" to "0",
+      "whale_cut_token" to "",
+      "cut_version" to "1",
+      "count" to "18",
+      "publish_video_strategy_type" to "2",
+      "pc_client_type" to "1",
+      "version_code" to "170400",
+      "version_name" to "17.4.0",
+      "cookie_enabled" to "true",
+      "platform" to "PC",
+      "downlink" to "10",
+      "msToken" to msToken,
+    )
+    val signedUrl =
+      DouyinABogus.buildSignedQueryUrl(
+        baseUrl = "https://www.douyin.com/aweme/v1/web/aweme/post/",
+        params = params,
+        userAgent = USER_AGENT,
+      )
+    return runCatching {
+      fetchApiPostPage(
+        requestUrl = signedUrl,
+        userAgent = USER_AGENT,
+        referer = "https://www.douyin.com/user/$secUid",
+        origin = "https://www.douyin.com",
+        fallbackHandle = secUid,
+        overrideCookie = cookieHeader,
+      )
+    }.getOrElse { err ->
+      if (err is ExtractorException.NoInternet) throw err
+      null
+    }
+  }
+
+  private suspend fun fetchApiPostPage(
+    requestUrl: String,
+    userAgent: String,
+    referer: String,
+    origin: String,
+    fallbackHandle: String,
+    overrideCookie: String? = null,
+  ): DouyinApiPage? {
+    val savedCookie = overrideCookie ?: cookieVault.getCookie(PlatformType.DOUYIN)
+    val reqBuilder =
+      Request.Builder()
+        .url(requestUrl)
+        .header("User-Agent", userAgent)
+        .header("Accept", "application/json, text/plain, */*")
+        .header("Accept-Language", "zh-CN,zh;q=0.9,en;q=0.8")
+        .header("Referer", referer)
+        .header("Origin", origin)
+    if (savedCookie.isNotBlank()) {
+      reqBuilder.header("Cookie", savedCookie)
+    }
+
+    return try {
+      client.newCall(reqBuilder.build()).execute().use { response ->
+        val setCookies = response.headers("Set-Cookie")
+        if (setCookies.isNotEmpty()) {
+          val merged = DouyinABogus.mergeCookieStrings(savedCookie, setCookies)
+          if (merged.isNotBlank()) {
+            cookieVault.saveCookie(PlatformType.DOUYIN, merged)
+          }
+        }
+        val body = response.body?.string().orEmpty()
+        if (!response.isSuccessful || body.isBlank()) {
+          return@use null
+        }
+        parseAwemePostApiJson(body, fallbackHandle)
+      }
+    } catch (e: UnknownHostException) {
+      throw ExtractorException.NoInternet("No internet connection")
+    } catch (_: IOException) {
+      null
+    }
+  }
+
+  internal fun parseAwemePostApiJson(
+    rawJson: String,
+    fallbackHandle: String,
+  ): DouyinApiPage? {
+    val root = runCatching { JSONObject(rawJson) }.getOrNull() ?: return null
+    val statusCode = root.optInt("status_code", 0)
+    if (statusCode != 0 && !root.has("aweme_list")) {
+      return null
+    }
+    val arr = root.optJSONArray("aweme_list") ?: root.optJSONArray("awemeList") ?: JSONArray()
+    val posts = mutableListOf<MediaPost>()
+    var profile: ProfileSummary? = null
+
+    for (i in 0 until arr.length()) {
+      val item = arr.optJSONObject(i) ?: continue
+      if (profile == null) {
+        val author = item.optJSONObject("author")
+        if (author != null) {
+          profile = parseProfileFromUserJson(author, fallbackHandle)
+        }
+      }
+      parseAwemeStruct(item, profile?.handle ?: fallbackHandle)?.let { posts.add(it) }
+    }
+
+    val hasMoreRaw =
+      when {
+        root.has("has_more") -> root.opt("has_more")
+        root.has("hasMore") -> root.opt("hasMore")
+        else -> 0
+      }
+    val hasMore =
+      when (hasMoreRaw) {
+        is Boolean -> hasMoreRaw
+        is Number -> hasMoreRaw.toInt() == 1
+        is String -> hasMoreRaw == "1" || hasMoreRaw.equals("true", ignoreCase = true)
+        else -> false
+      }
+    val nextCursor =
+      root.optString("max_cursor", "")
+        .ifBlank { root.optString("maxCursor", "") }
+        .ifBlank { root.optLong("max_cursor", 0L).takeIf { it > 0L }?.toString().orEmpty() }
+        .ifBlank { "0" }
+
+    return DouyinApiPage(
+      profile = profile,
+      posts = posts.distinctBy { it.externalId },
+      hasMore = hasMore,
+      nextCursor = nextCursor,
+    )
+  }
+
+  private fun mergePostsPreferRich(
+    primary: List<MediaPost>,
+    secondary: List<MediaPost>,
+  ): List<MediaPost> {
+    if (primary.isEmpty()) return secondary
+    if (secondary.isEmpty()) return primary
+    val byId = linkedMapOf<String, MediaPost>()
+    primary.forEach { byId[it.externalId] = it }
+    secondary.forEach { post ->
+      val existing = byId[post.externalId]
+      if (existing == null) {
+        byId[post.externalId] = post
+      } else if (existing.downloadUrlHd.isBlank() && post.downloadUrlHd.isNotBlank()) {
+        byId[post.externalId] = post
+      }
+    }
+    return byId.values.toList()
+  }
+
+  private fun inferProfileFromPosts(
+    posts: List<MediaPost>,
+    fallbackHandle: String,
+  ): ProfileSummary? {
+    val first = posts.firstOrNull() ?: return null
+    val handle = first.channelHandle.ifBlank { fallbackHandle }
+    return ProfileSummary(
+      platform = PlatformType.DOUYIN,
+      handle = handle,
+      displayName = handle,
+      avatarUrl = first.thumbnailUrl,
+      followerCount = 0L,
+    )
   }
 
   private fun extractSinglePostFromHtml(
@@ -612,10 +1386,12 @@ class DouyinExtractor(
     val candidates = mutableListOf<MediaPost>()
 
     fun walk(node: Any?, depth: Int) {
-      if (node == null || depth > 7) return
+      if (node == null || depth > 8) return
       when (node) {
         is JSONObject -> {
-          if (node.has("aweme_id") || (node.has("id") && (node.has("video") || node.has("images")))) {
+          if (node.has("aweme_id") || node.has("awemeId") ||
+            (node.has("id") && (node.has("video") || node.has("images") || node.has("imagePost")))
+          ) {
             parseAwemeStruct(node, extractHandle(fallbackPageUrl).ifBlank { "douyin" })?.let { candidates.add(it) }
           }
           val keys = node.keys()
@@ -654,26 +1430,59 @@ class DouyinExtractor(
     return runCatching { JSONObject(decoded) }.getOrNull()
   }
 
-  private fun extractRouterDataJson(html: String): JSONObject? {
+  internal fun extractRouterDataJson(html: String): JSONObject? {
     val marker = "window._ROUTER_DATA"
     val idx = html.indexOf(marker)
     if (idx < 0) return null
     val eq = html.indexOf('=', idx)
-    val end = html.indexOf("</script>", eq)
-    if (eq < 0 || end <= eq) return null
-    val raw = html.substring(eq + 1, end).trim().trimEnd(';')
-    return runCatching { JSONObject(raw) }.getOrNull()
+    if (eq < 0) return null
+    val startBrace = html.indexOf('{', eq)
+    if (startBrace < 0) return null
+    val balanced = extractBalancedJsonObject(html, startBrace) ?: return null
+    return runCatching { JSONObject(balanced) }.getOrNull()
+  }
+
+  private fun extractBalancedJsonObject(text: String, openBraceIdx: Int): String? {
+    if (openBraceIdx < 0 || openBraceIdx >= text.length || text[openBraceIdx] != '{') return null
+    var depth = 0
+    var inString = false
+    var escaped = false
+    for (i in openBraceIdx until text.length) {
+      val c = text[i]
+      if (inString) {
+        if (escaped) {
+          escaped = false
+        } else if (c == '\\') {
+          escaped = true
+        } else if (c == '"') {
+          inString = false
+        }
+      } else {
+        when (c) {
+          '"' -> inString = true
+          '{' -> depth++
+          '}' -> {
+            depth--
+            if (depth == 0) {
+              return text.substring(openBraceIdx, i + 1)
+            }
+          }
+        }
+      }
+    }
+    return null
   }
 
   private suspend fun fetchDouyinHtml(targetUrl: String, mobileUa: Boolean): String {
     val savedCookie = cookieVault.getCookie(PlatformType.DOUYIN)
+    val referer = if (mobileUa) "https://m.douyin.com/" else "https://www.douyin.com/"
     val reqBuilder =
       Request.Builder()
         .url(targetUrl)
         .header("User-Agent", if (mobileUa) MOBILE_USER_AGENT else USER_AGENT)
         .header("Accept", "text/html,application/xhtml+xml,application/xml;q=0.9,*/*;q=0.8")
         .header("Accept-Language", "zh-CN,zh;q=0.9,en;q=0.8")
-        .header("Referer", "https://www.douyin.com/")
+        .header("Referer", referer)
     if (savedCookie.isNotBlank()) {
       reqBuilder.header("Cookie", savedCookie)
     }
@@ -682,18 +1491,21 @@ class DouyinExtractor(
       client.newCall(reqBuilder.build()).execute().use { response ->
         val setCookies = response.headers("Set-Cookie")
         if (setCookies.isNotEmpty()) {
-          val merged = mergeCookieStrings(savedCookie, setCookies)
+          val merged = DouyinABogus.mergeCookieStrings(savedCookie, setCookies)
           if (merged.isNotBlank()) {
             cookieVault.saveCookie(PlatformType.DOUYIN, merged)
           }
         }
         val body = response.body?.string().orEmpty()
         val lower = body.lowercase()
+        val hasEmbeddedData = body.contains("RENDER_DATA") || body.contains("_ROUTER_DATA")
         val needsVerification =
-          lower.contains("captcha_verify") ||
-            lower.contains("verifycenter") ||
-            lower.contains("_bytedance_verify") ||
-            lower.contains("ttwid") && body.length < 3000
+          !hasEmbeddedData && (
+            lower.contains("captcha_verify") ||
+              lower.contains("verifycenter") ||
+              lower.contains("_bytedance_verify") ||
+              (lower.contains("ttwid") && body.length < 3000)
+          )
         if (needsVerification) {
           throw ExtractorException.VerificationRequired(targetUrl, "Douyin verification required")
         }
@@ -717,24 +1529,6 @@ class DouyinExtractor(
     } catch (e: IOException) {
       throw ExtractorException.Retryable("Douyin network error: ${e.message}")
     }
-  }
-
-  private fun mergeCookieStrings(existing: String, setCookieHeaders: List<String>): String {
-    val map = linkedMapOf<String, String>()
-    existing.split(";").forEach { part ->
-      val eq = part.indexOf('=')
-      if (eq > 0) {
-        map[part.substring(0, eq).trim()] = part.substring(eq + 1).trim()
-      }
-    }
-    setCookieHeaders.forEach { header ->
-      val pair = header.substringBefore(";").trim()
-      val eq = pair.indexOf('=')
-      if (eq > 0) {
-        map[pair.substring(0, eq).trim()] = pair.substring(eq + 1).trim()
-      }
-    }
-    return map.entries.joinToString("; ") { "${it.key}=${it.value}" }
   }
 
   internal fun parseCompactCount(raw: String): Long {
@@ -764,6 +1558,27 @@ class DouyinExtractor(
   companion object {
     const val USER_AGENT = TikTokExtractor.USER_AGENT
     const val MOBILE_USER_AGENT =
-      "Mozilla/5.0 (Linux; Android 14; Pixel 8) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/126.0.0.0 Mobile Safari/537.36"
+      "Mozilla/5.0 (iPhone; CPU iPhone OS 17_0 like Mac OS X) AppleWebKit/605.1.15 (KHTML, like Gecko) Version/17.0 Mobile/15E148 Safari/604.1"
+
+    fun hasGuestIdentityCookies(cookieHeader: String): Boolean {
+      if (cookieHeader.isBlank()) return false
+      val hasTtwid = DouyinABogus.extractCookieValue(cookieHeader, "ttwid").isNotBlank()
+      val hasMsToken = DouyinABogus.extractCookieValue(cookieHeader, "msToken").isNotBlank()
+      val hasOdin = DouyinABogus.extractCookieValue(cookieHeader, "odin_tt").isNotBlank()
+      return hasTtwid && (hasMsToken || hasOdin)
+    }
+
+    fun hasLoggedInSessionCookie(cookieHeader: String): Boolean {
+      if (cookieHeader.isBlank()) return false
+      return DouyinABogus.extractCookieValue(cookieHeader, "sessionid").isNotBlank() ||
+        DouyinABogus.extractCookieValue(cookieHeader, "sessionid_ss").isNotBlank()
+    }
+
+    fun resolveProfileTargetUrl(secUid: String, cookieHeader: String): String =
+      if (hasLoggedInSessionCookie(cookieHeader)) {
+        "https://www.douyin.com/user/$secUid"
+      } else {
+        "https://m.douyin.com/share/user/$secUid"
+      }
   }
 }

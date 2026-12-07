@@ -154,6 +154,8 @@ class DownloadEngine(
       cookieVault.captureFromWebView(prompt.platform, url)
       cookieVault.captureFromWebView(prompt.platform, "https://www.${prompt.platform.baseDomain}/")
       if (prompt.platform == PlatformType.DOUYIN) {
+        cookieVault.captureFromWebView(prompt.platform, "https://douyin.com/")
+        cookieVault.captureFromWebView(prompt.platform, "https://m.douyin.com/")
         cookieVault.captureFromWebView(prompt.platform, "https://www.iesdouyin.com/")
       }
       liveBus.log(LogLevel.SUCCESS, "Saved ${prompt.platform.displayName} session cookie after verification")
@@ -299,7 +301,18 @@ class DownloadEngine(
           val extractor = extractorRegistry.get(PlatformType.fromId(task.platformId))
           if (extractor != null && task.sourcePageUrl.isNotBlank()) {
             liveBus.log(LogLevel.INFO, "Refreshing download URL for ${task.externalId}…")
-            val wantsHighQuality = task.preferHd || task.targetShortSide >= 1000 || task.targetFps >= 50
+            val inferredPreset =
+              when {
+                !task.preferHd ||
+                  task.selectedQualityLabel.equals("SD", ignoreCase = true) ||
+                  task.targetShortSide in 1..576 -> VideoQualityPreset.SD_DATA_SAVER
+                task.targetShortSide in 577..780 ||
+                  task.selectedQualityLabel.startsWith("720p", ignoreCase = true) -> VideoQualityPreset.HD_720P
+                task.targetShortSide in 781..1150 ||
+                  task.selectedQualityLabel.startsWith("1080p", ignoreCase = true) -> VideoQualityPreset.HD_1080P
+                else -> VideoQualityPreset.BEST_AVAILABLE
+              }
+            val wantsHighQuality = inferredPreset != VideoQualityPreset.SD_DATA_SAVER
             val refreshed = extractor.refreshDownloadUrls(task.sourcePageUrl, wantsHighQuality)
             val matched =
               VideoQualitySelector.pickClosestMatch(
@@ -307,7 +320,7 @@ class DownloadEngine(
                 targetHeight = task.targetShortSide,
                 targetFps = task.targetFps,
                 targetCodec = task.targetCodec,
-                preset = if (wantsHighQuality) VideoQualityPreset.BEST_AVAILABLE else VideoQualityPreset.SD_DATA_SAVER,
+                preset = inferredPreset,
               )
             task = task.copy(
               downloadUrlHd = matched?.url ?: refreshed.downloadUrlHd,
@@ -386,7 +399,7 @@ class DownloadEngine(
             }
             val fallbackMirrors =
               task.fallbackUrlsJoined.lines().map { it.trim() }.filter { it.startsWith("http", ignoreCase = true) }
-            val allowSdFallback = task.targetShortSide < 720
+            val allowSdFallback = task.targetShortSide in 1 until 720 || !task.preferHd
             val candidateUrls =
               (listOf(primarySource) +
                 fallbackMirrors +

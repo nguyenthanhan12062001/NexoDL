@@ -121,6 +121,8 @@
     <string name="player_slide_counter">%1$d / %2$d</string>
     <string name="player_video_decode_error">This video format could not be rendered in the built-in player.</string>
     <string name="player_open_external">Open in External Player</string>
+    <string name="player_try_sw_decoder">Switch to Software Decoder</string>
+    <string name="player_retry_playback">Retry Playback</string>
     <string name="storage_title">Storage Manager</string>
     <string name="storage_total_used">Total Downloaded</string>
     <string name="storage_total_files">Media Files</string>
@@ -268,24 +270,24 @@
     <string name="settings_folder_updated">Save folder set to: %1$s</string>
     <string name="settings_folder_reset">Restored default save location</string>
 
-    <!-- Per-video Quality Selection (4K / 120fps / Presets) -->
-    <string name="quality_preset_title">Default Video Quality</string>
-    <string name="quality_preset_best_short">Best 4K</string>
+    <!-- Per-video Quality Selection -->
+    <string name="quality_preset_title">Default Quality Rule</string>
+    <string name="quality_preset_best_short">Max</string>
     <string name="quality_preset_1080p_short">1080p</string>
     <string name="quality_preset_720p_short">720p</string>
     <string name="quality_preset_sd_short">SD</string>
-    <string name="quality_preset_best">Best Available (4K / 120fps)</string>
+    <string name="quality_preset_best">Highest Available Per Video</string>
     <string name="quality_preset_1080p">Full HD (1080p)</string>
     <string name="quality_preset_720p">HD (720p)</string>
     <string name="quality_preset_sd">Data Saver (SD)</string>
-    <string name="quality_preset_best_desc">4K / 2K &amp; highest FPS</string>
+    <string name="quality_preset_best_desc">Adapts to each video\'s top quality (720p–4K)</string>
     <string name="quality_preset_1080p_desc">Sharp quality, balanced size</string>
     <string name="quality_preset_720p_desc">Fast download, crisp on phone</string>
     <string name="quality_preset_sd_desc">480p–540p • Save data &amp; space</string>
     <string name="quality_sheet_title">Choose Video Quality</string>
-    <string name="quality_probing_streams">Checking available 4K / 120fps / HD streams…</string>
-    <string name="quality_native_hint">Current list only has web API streams (HD/SD). Load the original TikTok/Douyin page to inspect native 4K, 1080p, or 120fps streams.</string>
-    <string name="quality_load_native_browser">Load Native 4K / 120fps Streams</string>
+    <string name="quality_probing_streams">Checking available streams for this video…</string>
+    <string name="quality_native_hint">Current list only has web API streams (HD/SD). Load the original TikTok/Douyin page to inspect native streams.</string>
+    <string name="quality_load_native_browser">Load Native Streams</string>
     <string name="quality_no_streams_yet">No playable video streams found yet for this item.</string>
     <string name="quality_apply_choice">Apply</string>
     <string name="quality_download_now">Download Now</string>
@@ -293,13 +295,19 @@
     <string name="batch_quality_title">Download Quality</string>
     <string name="batch_quality_subtitle">%1$d item(s) selected • Tap any video to customize</string>
     <string name="batch_quality_default_subtitle">Applies to newly queued and scanned videos</string>
+    <string name="batch_quality_detected_title">Qualities found across %1$d video(s)</string>
+    <string name="batch_quality_probing_count">Detecting real streams (%1$d remaining)…</string>
+    <string name="batch_quality_best_per_video">Highest Per Video</string>
+    <string name="batch_quality_prefer_compatible">Prefer playable H.264</string>
+    <string name="batch_quality_prefer_compatible_desc">Avoid HEVC/AV1 streams that may cause black screen on some devices</string>
     <string name="batch_quality_per_video_hint">Tap a video below to pick a specific resolution, FPS, or codec:</string>
     <string name="batch_quality_customized">Custom quality selected</string>
-    <string name="batch_quality_using_preset">Using preset</string>
+    <string name="batch_quality_using_preset">Using default rule</string>
     <string name="batch_quality_reset_custom">Reset %1$d custom</string>
     <string name="batch_quality_download_count">Download %1$d</string>
     <string name="batch_quality_photo_label">Photo Slide</string>
     <string name="quality_choose_short">Quality</string>
+    <string name="quality_per_video_chip">Per Video</string>
     <string name="quality_custom_count_short">%1$d Custom</string>
     <string name="quality_filter_all">All (%1$d)</string>
     <string name="quality_tier_4k">4K</string>
@@ -309,6 +317,7 @@
     <string name="quality_tier_sd">SD</string>
     <string name="quality_badge_best">Best</string>
     <string name="quality_badge_recommended">Recommended</string>
+    <string name="quality_badge_compatible">H.264 Ready</string>
     <string name="quality_badge_compact">Smaller Size</string>
     <string name="quality_badge_data_saver">Data Saver</string>
     <string name="quality_streams_count">%1$d streams</string>

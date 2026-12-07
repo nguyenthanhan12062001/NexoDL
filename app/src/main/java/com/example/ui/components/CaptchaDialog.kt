@@ -6,6 +6,7 @@ import android.net.Uri
 import android.os.Build
 import android.view.ViewGroup
 import android.webkit.CookieManager
+import android.webkit.JavascriptInterface
 import android.webkit.RenderProcessGoneDetail
 import android.webkit.WebChromeClient
 import android.webkit.WebResourceError
@@ -63,6 +64,7 @@ import androidx.compose.ui.window.Dialog
 import androidx.compose.ui.window.DialogProperties
 import com.example.R
 import com.example.download.CaptchaPrompt
+import com.example.extractor.DouyinExtractor
 import com.example.extractor.PlatformType
 import com.example.extractor.TikTokExtractor
 import com.example.ui.theme.NexoSpacing
@@ -101,6 +103,7 @@ fun CaptchaVerificationDialog(
     if (wv == null || !destroyedWebViews.add(wv)) return
     runCatching {
       wv.stopLoading()
+      wv.removeJavascriptInterface("__nexoBridge")
       wv.webChromeClient = null
       wv.webViewClient = WebViewClient()
       if (rendererAlive) {
@@ -114,10 +117,10 @@ fun CaptchaVerificationDialog(
     }
   }
 
-  LaunchedEffect(webViewRef, safeInitialUrl, webError, isAutoScrolling) {
+  LaunchedEffect(webViewRef, safeInitialUrl, webError, isAutoScrolling, currentUrl) {
     if (webError != null || isAutoScrolling) return@LaunchedEffect
     while (true) {
-      delay(2000L)
+      delay(if (currentUrl.contains("/search/") || currentUrl.contains("so.douyin.com")) 650L else 2000L)
       val wv = webViewRef ?: continue
       if (destroyedWebViews.contains(wv) || !wv.isAttachedToWindow) continue
       runCatching {
@@ -139,26 +142,40 @@ fun CaptchaVerificationDialog(
       val wv = webViewRef ?: break
       if (destroyedWebViews.contains(wv) || !wv.isAttachedToWindow) break
       runCatching {
-        wv.evaluateJavascript("window.__nexoAutoScrollStep ? window.__nexoAutoScrollStep() : '{}'") { raw ->
+        wv.evaluateJavascript("window.__nexoAutoScrollStep ? window.__nexoAutoScrollStep() : ''") { raw ->
           val decoded =
             if (!raw.isNullOrBlank() && raw != "null") {
               runCatching { JSONTokener(raw).nextValue() as? String }.getOrNull().orEmpty()
             } else {
               ""
             }
-          if (decoded.isNotBlank()) {
+          if (decoded.isBlank()) {
+            if (!destroyedWebViews.contains(wv) && wv.isAttachedToWindow) {
+              wv.evaluateJavascript(INSTALL_EXTRACTOR_JS, null)
+              if (wv.canScrollVertically(1)) {
+                wv.scrollBy(0, (wv.height * 0.85f).toInt().coerceAtLeast(450))
+              }
+            }
+          } else {
             runCatching {
               val obj = JSONObject(decoded)
               val count = obj.optInt("count", detectedVideos)
-              val atBottom = obj.optBoolean("atBottom", false)
+              val moved = obj.optBoolean("moved", false)
+              var atBottom = obj.optBoolean("atBottom", false)
+              if (!moved && wv.canScrollVertically(1)) {
+                wv.scrollBy(0, (wv.height * 0.85f).toInt().coerceAtLeast(450))
+                atBottom = false
+              }
               detectedVideos = count
-              if (count > lastCount) {
-                lastCount = count
+              if (count > lastCount || moved) {
+                if (count > lastCount) {
+                  lastCount = count
+                }
                 stagnantAtBottom = 0
                 scrollReachedEnd = false
               } else if (atBottom) {
                 stagnantAtBottom++
-                if (stagnantAtBottom >= 3) {
+                if (stagnantAtBottom >= 4) {
                   isAutoScrolling = false
                   scrollReachedEnd = true
                 }
@@ -277,8 +294,15 @@ fun CaptchaVerificationDialog(
                     settings.javaScriptEnabled = true
                     settings.domStorageEnabled = true
                     settings.mediaPlaybackRequiresUserGesture = true
-                    settings.useWideViewPort = true
-                    settings.loadWithOverviewMode = true
+                    val isLoggedInDouyin =
+                      prompt.platform == PlatformType.DOUYIN &&
+                        DouyinExtractor.hasLoggedInSessionCookie(
+                          runCatching { CookieManager.getInstance().getCookie("https://www.douyin.com/").orEmpty() }
+                            .getOrDefault("")
+                        )
+                    val forceMobileDouyinViewport = prompt.platform == PlatformType.DOUYIN && !isLoggedInDouyin
+                    settings.useWideViewPort = !forceMobileDouyinViewport
+                    settings.loadWithOverviewMode = !forceMobileDouyinViewport
                     settings.setSupportZoom(true)
                     settings.builtInZoomControls = true
                     settings.displayZoomControls = false
@@ -290,8 +314,27 @@ fun CaptchaVerificationDialog(
                     }
                     settings.layoutAlgorithm = WebSettings.LayoutAlgorithm.TEXT_AUTOSIZING
                     settings.mixedContentMode = WebSettings.MIXED_CONTENT_COMPATIBILITY_MODE
-                    settings.userAgentString = TikTokExtractor.USER_AGENT
+                    settings.userAgentString = douyinUserAgentForUrl(safeInitialUrl, prompt.platform)
                     setInitialScale(0)
+                    addJavascriptInterface(
+                      object {
+                        @JavascriptInterface
+                        fun openDouyinProfile(secUid: String) {
+                          val clean = secUid.trim()
+                          if (!clean.startsWith("MS4wLjABAAAA") || clean.contains("/") || clean.contains(" ")) return
+                          post {
+                            if (destroyedWebViews.contains(this@apply)) return@post
+                            val webCookies =
+                              runCatching { CookieManager.getInstance().getCookie("https://www.douyin.com/").orEmpty() }
+                                .getOrDefault("")
+                            val targetUrl = DouyinExtractor.resolveProfileTargetUrl(clean, webCookies)
+                            settings.userAgentString = douyinUserAgentForUrl(targetUrl, prompt.platform)
+                            loadUrl(targetUrl)
+                          }
+                        }
+                      },
+                      "__nexoBridge",
+                    )
                     webChromeClient = WebChromeClient()
                     webViewClient =
                       object : WebViewClient() {
@@ -302,6 +345,19 @@ fun CaptchaVerificationDialog(
                           val targetUri = request?.url ?: return false
                           val scheme = targetUri.scheme?.lowercase().orEmpty()
                           if (scheme == "http" || scheme == "https") {
+                            val rawTarget = targetUri.toString()
+                            val targetStr =
+                              if (prompt.platform == PlatformType.DOUYIN) {
+                                coerceGuestDouyinUrlIfNeeded(rawTarget)
+                              } else {
+                                rawTarget
+                              }
+                            val neededUa = douyinUserAgentForUrl(targetStr, prompt.platform)
+                            if (view != null && (targetStr != rawTarget || view.settings.userAgentString != neededUa)) {
+                              view.settings.userAgentString = neededUa
+                              view.loadUrl(targetStr)
+                              return true
+                            }
                             return false
                           }
                           if (scheme == "intent") {
@@ -312,7 +368,16 @@ fun CaptchaVerificationDialog(
                               val encoded = raw.substring(idx + fallbackPrefix.length).substringBefore(";")
                               val fallbackUrl = Uri.decode(encoded)
                               if (fallbackUrl.startsWith("https://") || fallbackUrl.startsWith("http://")) {
-                                view?.loadUrl(fallbackUrl)
+                                if (view != null) {
+                                  val safeFallback =
+                                    if (prompt.platform == PlatformType.DOUYIN) {
+                                      coerceGuestDouyinUrlIfNeeded(fallbackUrl)
+                                    } else {
+                                      fallbackUrl
+                                    }
+                                  view.settings.userAgentString = douyinUserAgentForUrl(safeFallback, prompt.platform)
+                                  view.loadUrl(safeFallback)
+                                }
                               }
                             }
                           }
@@ -499,11 +564,71 @@ fun CaptchaVerificationDialog(
 
 private fun normalizeHttpUrl(raw: String, platform: PlatformType): String {
   val trimmed = raw.trim()
-  return when {
-    trimmed.startsWith("https://") -> trimmed
-    trimmed.startsWith("http://") -> "https://" + trimmed.removePrefix("http://")
-    trimmed.isBlank() -> "https://www.${platform.baseDomain}/"
-    else -> "https://$trimmed"
+  val normalized =
+    when {
+      trimmed.startsWith("https://") -> trimmed
+      trimmed.startsWith("http://") -> "https://" + trimmed.removePrefix("http://")
+      trimmed.isBlank() -> "https://www.${platform.baseDomain}/"
+      else -> "https://$trimmed"
+    }
+  return if (platform == PlatformType.DOUYIN) coerceGuestDouyinUrlIfNeeded(normalized) else normalized
+}
+
+private fun coerceGuestDouyinUrlIfNeeded(url: String): String {
+  val webCookies =
+    runCatching { CookieManager.getInstance().getCookie("https://www.douyin.com/").orEmpty() }
+      .getOrDefault("")
+  if (DouyinExtractor.hasLoggedInSessionCookie(webCookies)) {
+    return url
+  }
+  val userMatch =
+    Regex("^https?://(?:www\\.)?douyin\\.com/(?:share/)?user/(MS4wLjABAAAA[A-Za-z0-9_-]+)", RegexOption.IGNORE_CASE)
+      .find(url)
+  if (userMatch != null) {
+    return "https://m.douyin.com/share/user/${userMatch.groupValues[1]}"
+  }
+  val itemMatch =
+    Regex("^https?://(?:www\\.)?douyin\\.com/(?:share/)?(video|note)/(\\d+)", RegexOption.IGNORE_CASE)
+      .find(url)
+  if (itemMatch != null) {
+    return "https://m.douyin.com/share/${itemMatch.groupValues[1].lowercase()}/${itemMatch.groupValues[2]}"
+  }
+  val sharePathMatch =
+    Regex("^https?://(?:www\\.)?douyin\\.com/(share/.*)$", RegexOption.IGNORE_CASE)
+      .find(url)
+  if (sharePathMatch != null) {
+    return "https://m.douyin.com/${sharePathMatch.groupValues[1]}"
+  }
+  val desktopMatch =
+    Regex("^https?://www\\.douyin\\.com(/.*)?$", RegexOption.IGNORE_CASE)
+      .find(url)
+  if (desktopMatch != null) {
+    val pathAndQuery = desktopMatch.groupValues[1].ifBlank { "/" }
+    val lowerPath = pathAndQuery.lowercase()
+    val keepSearchOrVerify =
+      lowerPath.startsWith("/search/") ||
+        lowerPath.contains("verify") ||
+        lowerPath.contains("captcha")
+    if (!keepSearchOrVerify) {
+      return "https://m.douyin.com$pathAndQuery"
+    }
+  }
+  return url
+}
+
+private fun douyinUserAgentForUrl(url: String, platform: PlatformType): String {
+  if (platform != PlatformType.DOUYIN) return TikTokExtractor.USER_AGENT
+  val lower = url.lowercase()
+  if (lower.contains("m.douyin.com") || lower.contains("iesdouyin.com") || lower.contains("so.douyin.com")) {
+    return DouyinExtractor.MOBILE_USER_AGENT
+  }
+  val webCookies =
+    runCatching { CookieManager.getInstance().getCookie("https://www.douyin.com/").orEmpty() }
+      .getOrDefault("")
+  return if (DouyinExtractor.hasLoggedInSessionCookie(webCookies)) {
+    DouyinExtractor.USER_AGENT
+  } else {
+    DouyinExtractor.MOBILE_USER_AGENT
   }
 }
 
@@ -514,6 +639,26 @@ private val INSTALL_EXTRACTOR_JS =
     window.__nexoHooked = true;
     window.__nexoCapturedItems = window.__nexoCapturedItems || {};
     window.__nexoCapturedProfile = window.__nexoCapturedProfile || null;
+
+    if ((navigator.userAgent || '').indexOf('iPhone') >= 0) {
+      try {
+        Object.defineProperty(navigator, 'platform', { get: function() { return 'iPhone'; }, configurable: true });
+        Object.defineProperty(navigator, 'userAgentData', { get: function() { return undefined; }, configurable: true });
+        if (navigator.maxTouchPoints === 0) {
+          Object.defineProperty(navigator, 'maxTouchPoints', { get: function() { return 5; }, configurable: true });
+        }
+      } catch (e) {}
+    }
+
+    function extractDouyinSearchQuery() {
+      var host = (window.location.hostname || '').toLowerCase();
+      if (host.indexOf('douyin.com') < 0) return '';
+      var path = window.location.pathname || '';
+      var search = window.location.search || '';
+      var m = path.match(/\/search\/([^\/?#]+)/) || search.match(/[?&](?:keyword|q)=([^&#]+)/);
+      if (!m) return '';
+      return decodeURIComponent(m[1]).replace(/^@/, '').trim().toLowerCase();
+    }
 
     function isCaptureApiUrl(u) {
       if (!u) return false;
@@ -528,19 +673,16 @@ private val INSTALL_EXTRACTOR_JS =
         u.indexOf('/aweme/v1/web/user/profile') >= 0 ||
         u.indexOf('/aweme/v1/web/discover/search') >= 0 ||
         u.indexOf('/aweme/v1/web/search/') >= 0 ||
-        u.indexOf('/web/api/v2/aweme/') >= 0
+        u.indexOf('/aweme/v1/aweme/post') >= 0 ||
+        u.indexOf('/web/api/v2/aweme/') >= 0 ||
+        u.indexOf('/web/api/v2/user/') >= 0
       );
     }
 
     function maybeAutoOpenExactDouyinMatch(list) {
       try {
         if (window.__nexoAutoJumped || !Array.isArray(list)) return;
-        var host = (window.location.hostname || '').toLowerCase();
-        var path = window.location.pathname || '';
-        if (host.indexOf('douyin.com') < 0 || path.indexOf('/search/') < 0) return;
-        var m = path.match(/\/search\/([^\/?#]+)/);
-        if (!m) return;
-        var query = decodeURIComponent(m[1]).replace(/^@/, '').trim().toLowerCase();
+        var query = extractDouyinSearchQuery();
         if (!query) return;
 
         for (var i = 0; i < list.length; i++) {
@@ -549,10 +691,16 @@ private val INSTALL_EXTRACTOR_JS =
           if (!u || !u.sec_uid) continue;
           var uid = String(u.unique_id || u.uniqueId || '').trim().toLowerCase();
           var sid = String(u.short_id || u.shortId || '').trim().toLowerCase();
-          if (uid === query || sid === query) {
+          var nick = String(u.nickname || '').trim().toLowerCase();
+          if (uid === query || sid === query || nick === query) {
             window.__nexoAutoJumped = true;
+            var targetSecUid = u.sec_uid;
             setTimeout(function() {
-              window.location.href = 'https://www.douyin.com/user/' + u.sec_uid;
+              if (window.__nexoBridge && typeof window.__nexoBridge.openDouyinProfile === 'function') {
+                window.__nexoBridge.openDouyinProfile(targetSecUid);
+              } else {
+                window.location.href = 'https://m.douyin.com/share/user/' + targetSecUid;
+              }
             }, 150);
             return;
           }
@@ -632,14 +780,16 @@ private val INSTALL_EXTRACTOR_JS =
     }
 
     function walkRenderData(node, depth) {
-      if (!node || typeof node !== 'object' || depth > 4) return;
+      if (!node || typeof node !== 'object' || depth > 7) return;
       captureProfileCandidate(node);
+      if (Array.isArray(node.user_list)) maybeAutoOpenExactDouyinMatch(node.user_list);
       if (node.id || node.aweme_id || node.awemeId) {
         captureAwemeObject(node);
         if (node.video || node.images || node.imagePost) return;
       }
       if (Array.isArray(node.awemeList)) ingestJson({ awemeList: node.awemeList }, '');
       if (Array.isArray(node.aweme_list)) ingestJson({ aweme_list: node.aweme_list }, '');
+      if (Array.isArray(node.item_list)) ingestJson({ aweme_list: node.item_list }, '');
       if (node.awemeDetail) captureAwemeObject(node.awemeDetail);
       if (node.aweme_detail) captureAwemeObject(node.aweme_detail);
       if (node.post && Array.isArray(node.post.data)) ingestJson({ aweme_list: node.post.data }, '');
@@ -735,6 +885,43 @@ private val INSTALL_EXTRACTOR_JS =
           walkRenderData(renderJson, 0);
         }
       } catch (e) {}
+      try {
+        if (window._ROUTER_DATA && !window.__nexoSeededRouterDone) {
+          window.__nexoSeededRouterDone = true;
+          walkRenderData(window._ROUTER_DATA, 0);
+        }
+      } catch (e) {}
+      try {
+        if (!window.__nexoAutoJumped) {
+          var q = extractDouyinSearchQuery();
+          if (q) {
+            var uLinks = document.querySelectorAll('a[href*="/user/MS4wLjABAAAA"]');
+            for (var li = 0; li < uLinks.length; li++) {
+              var aEl = uLinks[li];
+              var hrefStr = aEl.href || aEl.getAttribute('href') || '';
+              var um = hrefStr.match(/\/user\/(MS4wLjABAAAA[A-Za-z0-9_-]+)/);
+              if (!um) continue;
+              var cardEl = aEl;
+              for (var up = 0; up < 4 && cardEl.parentElement; up++) {
+                cardEl = cardEl.parentElement;
+                if (((cardEl.textContent || '').toLowerCase()).indexOf(q) >= 0) {
+                  window.__nexoAutoJumped = true;
+                  var matchedUid = um[1];
+                  setTimeout(function() {
+                    if (window.__nexoBridge && typeof window.__nexoBridge.openDouyinProfile === 'function') {
+                      window.__nexoBridge.openDouyinProfile(matchedUid);
+                    } else {
+                      window.location.href = 'https://m.douyin.com/share/user/' + matchedUid;
+                    }
+                  }, 150);
+                  break;
+                }
+              }
+              if (window.__nexoAutoJumped) break;
+            }
+          }
+        }
+      } catch (e) {}
     }
 
     function collectDomVideos() {
@@ -781,7 +968,7 @@ private val INSTALL_EXTRACTOR_JS =
 
     function extractProfile() {
       seedFromScriptTags();
-      var pathUserMatch = (window.location.pathname || '').match(/\/user\/([^\/?#]+)/);
+      var pathUserMatch = (window.location.pathname || '').match(/\/(?:share\/)?user\/([^\/?#]+)/);
       var routeSecUid = pathUserMatch ? pathUserMatch[1] : '';
       if (window.__nexoCapturedProfile && window.__nexoCapturedProfile.user) {
         var u = window.__nexoCapturedProfile.user;
@@ -830,23 +1017,103 @@ private val INSTALL_EXTRACTOR_JS =
       return Object.keys(set).length;
     };
 
+    function findMobileScrollContainers() {
+      var list = [];
+      var seen = [];
+      function addIfScrollable(el) {
+        if (!el || seen.indexOf(el) >= 0) return;
+        try {
+          var sh = el.scrollHeight || 0;
+          var ch = el.clientHeight || 0;
+          if (sh <= ch + 24) return;
+          if (el !== document.documentElement && el !== document.body && el !== document.scrollingElement) {
+            var st = window.getComputedStyle ? window.getComputedStyle(el) : null;
+            if (!st) return;
+            var oy = (st.overflowY || st.overflow || '').toLowerCase();
+            if (oy !== 'auto' && oy !== 'scroll' && oy !== 'overlay') return;
+            var rect = el.getBoundingClientRect ? el.getBoundingClientRect() : null;
+            if (rect && (rect.height < 100 || rect.width < 100)) return;
+          }
+          seen.push(el);
+          list.push({ el: el, range: sh - ch, ch: ch });
+        } catch (e) {}
+      }
+      addIfScrollable(document.scrollingElement);
+      addIfScrollable(document.documentElement);
+      addIfScrollable(document.body);
+      try {
+        var candidates = document.querySelectorAll('div, main, section, article, ul');
+        var maxCheck = Math.min(candidates.length, 400);
+        for (var i = 0; i < maxCheck; i++) {
+          addIfScrollable(candidates[i]);
+        }
+      } catch (e) {}
+      list.sort(function(a, b) { return b.range - a.range; });
+      return list;
+    }
+
     window.__nexoAutoScrollStep = function() {
       try {
         seedFromScriptTags();
-        var step = Math.max(700, Math.floor((window.innerHeight || 800) * 1.15));
-        window.scrollBy({ top: step, behavior: 'smooth' });
-        var scroller = document.scrollingElement || document.documentElement;
-        if (scroller && scroller.scrollTop !== undefined) {
-          scroller.scrollTop = scroller.scrollTop + step;
+        var containers = findMobileScrollContainers();
+        var moved = false;
+        var atBottom = false;
+        var winStep = Math.max(550, Math.floor((window.innerHeight || 750) * 0.95));
+
+        var prevWinY = window.scrollY || window.pageYOffset || 0;
+        try {
+          window.scrollBy(0, winStep);
+        } catch (e) {}
+        if ((window.scrollY || window.pageYOffset || 0) > prevWinY + 2) {
+          moved = true;
         }
-        var docH = document.documentElement ? document.documentElement.scrollHeight : 0;
-        var atBottom = (window.innerHeight + window.scrollY) >= (docH - 60);
+
+        var countToScroll = Math.min(containers.length, 3);
+        for (var i = 0; i < countToScroll; i++) {
+          var el = containers[i].el;
+          var elStep = Math.max(500, Math.floor((el.clientHeight || window.innerHeight || 750) * 0.95));
+          var before = el.scrollTop || 0;
+          try {
+            if (typeof el.scrollBy === 'function') {
+              el.scrollBy(0, elStep);
+            }
+          } catch (e) {}
+          if ((el.scrollTop || 0) <= before + 2) {
+            el.scrollTop = before + elStep;
+          }
+          if ((el.scrollTop || 0) > before + 2) {
+            moved = true;
+          }
+          try {
+            el.dispatchEvent(new Event('scroll', { bubbles: true }));
+          } catch (e) {}
+        }
+
+        try {
+          window.dispatchEvent(new Event('scroll'));
+          document.dispatchEvent(new Event('scroll'));
+        } catch (e) {}
+
+        var detected = window.__nexoCountDetected();
+        if (containers.length > 0) {
+          var primary = containers[0].el;
+          var pTop = primary.scrollTop || 0;
+          var pClient = primary.clientHeight || window.innerHeight || 0;
+          var pTotal = primary.scrollHeight || 0;
+          atBottom = !moved && (pTop + pClient >= pTotal - 40);
+        } else {
+          var docEl = document.scrollingElement || document.documentElement;
+          var docH = docEl ? docEl.scrollHeight : 0;
+          atBottom = detected > 0 && !moved && ((window.innerHeight + (window.scrollY || 0)) >= (docH - 40));
+        }
+
         return JSON.stringify({
-          count: window.__nexoCountDetected(),
+          count: detected,
+          moved: moved,
           atBottom: atBottom
         });
       } catch (e) {
-        return JSON.stringify({ count: 0, atBottom: false });
+        return JSON.stringify({ count: 0, moved: false, atBottom: false });
       }
     };
 
@@ -880,8 +1147,11 @@ private val FIT_VIEWPORT_JS =
         meta.name = 'viewport';
         (document.head || document.documentElement).appendChild(meta);
       }
+      var host = (window.location.hostname || '').toLowerCase();
+      var ua = navigator.userAgent || '';
+      var isMobileSite = host.indexOf('m.douyin.com') >= 0 || host.indexOf('iesdouyin.com') >= 0 || host.indexOf('so.douyin.com') >= 0 || ua.indexOf('iPhone') >= 0;
       var targetContent = null;
-      if (hasCaptcha) {
+      if (hasCaptcha || isMobileSite) {
         targetContent = 'width=device-width, initial-scale=1.0, maximum-scale=3.0, user-scalable=yes';
       } else {
         var docW = Math.max(820, Math.min(960, document.documentElement ? (document.documentElement.scrollWidth || 900) : 900));
